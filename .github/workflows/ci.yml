@@ -1,0 +1,100 @@
+name: ci
+
+# One job that runs `composer check` — the same command AGENTS.md tells the
+# agent to run and the same one you run locally. CI must never assemble its own
+# list of steps: the moment it does, adding a check to composer.json stops
+# reaching CI and nobody finds out.
+#
+# Everything before the last step is setup, not checking. Add checks to the
+# `check` script in composer.json.
+
+on:
+  push:
+    branches:
+      - develop
+      - main
+  pull_request:
+    branches:
+      - develop
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    environment: Testing
+
+    # Development runs on SQLite and Laravel Cloud runs on Postgres, so the
+    # suite runs on both. Without the pgsql leg a dialect difference — a raw
+    # query, a column type SQLite is relaxed about — only shows up in a deploy.
+    #
+    # PHP the same way: 8.3 is the floor composer.json pins, and 8.5 is what
+    # Laravel Cloud gives a new environment. Testing only the floor let the
+    # first app deploy onto a PHP nothing had run it on. When Cloud's default
+    # moves, move the second entry with it.
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.3', '8.5']
+        db: [sqlite, pgsql]
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: laravel
+          POSTGRES_USER: laravel
+          POSTGRES_PASSWORD: laravel
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          tools: composer:v2
+          # Nothing consumes coverage, and xdebug roughly triples the runtime.
+          coverage: none
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: |
+          composer install --no-interaction --prefer-dist --optimize-autoloader
+          npm ci
+
+      - name: Prepare the environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+
+      # The Blade layouts call @vite, which throws without a manifest, so the
+      # feature tests need a build before they can render a page.
+      - name: Build assets
+        run: npm run build
+
+      - name: composer check
+        env:
+          DB_CONNECTION: ${{ matrix.db }}
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          # phpunit.xml's <env> entries do not override a real environment
+          # variable, so the sqlite leg has to name :memory: itself.
+          DB_DATABASE: ${{ matrix.db == 'pgsql' && 'laravel' || ':memory:' }}
+          DB_USERNAME: laravel
+          DB_PASSWORD: laravel
+        run: composer check

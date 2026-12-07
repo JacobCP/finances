@@ -1,0 +1,39 @@
+includes:
+    - vendor/larastan/larastan/extension.neon
+
+parameters:
+    paths:
+        - app
+        - database
+        - routes
+        - tests
+
+    # Level 1 on purpose, and it is worth saying why rather than treating a low
+    # number as timidity.
+    #
+    # This is here for one failure class, found by building five apps from this
+    # starter: an app deleted App\Services\Sms and left the binding for it in
+    # AppServiceProvider, so the app stopped booting while `composer check`
+    # stayed green through the whole build. Deleting the example domain is the
+    # first thing every clone does, which makes "references something that is
+    # no longer there" the single most likely way to break a new app here.
+    # Level 1 catches exactly that — unknown classes, unknown methods, wrong
+    # argument counts — and almost nothing else.
+    #
+    # Raising it is a real choice with a real cost. From level 5 up, Eloquent's
+    # magic and Laravel's facades start needing annotations everywhere, and the
+    # agent spends its time appeasing the analyser instead of building the app.
+    # If you raise it, raise it one step and see what the next build feels like.
+    level: 1
+
+    # No baseline file, deliberately, and please do not add one. A baseline is a
+    # list of problems the analyser agrees to stop mentioning — a check that
+    # goes green while knowing better, which is the exact failure AGENTS.md
+    # names as the dangerous one. If something here cannot pass, fix it or lower
+    # the level; both are honest, and a baseline is not.
+
+    # Volt components are Blade files with a PHP class inside, so there is no
+    # class for the analyser to read. Compiled views are build output and not
+    # ours to analyse either.
+    excludePaths:
+        - storage/framework/views/*

@@ -1,0 +1,64 @@
+{
+  "env": {
+    "COMPOSER_ALLOW_SUPERUSER": "1"
+  },
+  "permissions": {
+    "allow": [
+      "Bash(composer check)",
+      "Bash(composer check:*)",
+      "Bash(composer shot:*)",
+      "Bash(composer install)",
+      "Bash(composer require:*)",
+      "Bash(composer dump-autoload)",
+      "Bash(bash scripts/guard.sh)",
+      "Bash(bash scripts/agent-setup.sh)",
+      "Bash(vendor/bin/pint)",
+      "Bash(vendor/bin/pint:*)",
+      "Bash(vendor/bin/phpstan)",
+      "Bash(vendor/bin/phpstan:*)",
+      "Bash(php artisan test)",
+      "Bash(php artisan test:*)",
+      "Bash(php artisan make:*)",
+      "Bash(php artisan migrate)",
+      "Bash(php artisan migrate:*)",
+      "Bash(php artisan db:seed)",
+      "Bash(php artisan db:seed:*)",
+      "Bash(php artisan route:list)",
+      "Bash(php artisan route:list:*)",
+      "Bash(php artisan serve)",
+      "Bash(php artisan serve:*)",
+      "Bash(php artisan config:*)",
+      "Bash(php artisan cache:*)",
+      "Bash(php artisan view:*)",
+      "Bash(php artisan queue:*)",
+      "Bash(php artisan filament:*)",
+      "Bash(npm ci)",
+      "Bash(npm install)",
+      "Bash(npm run build)",
+      "Bash(npm run dev)",
+      "Bash(npm run shot:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)"
+    ],
+    "ask": [
+      "Skill(grill)",
+      "Skill(grill *)"
+    ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR\"/scripts/agent-setup.sh",
+            "timeout": 600
+          }
+        ]
+      }
+    ]
+  }
+}

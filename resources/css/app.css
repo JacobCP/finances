@@ -1,0 +1,70 @@
+@import 'tailwindcss';
+@import '../../vendor/livewire/flux/dist/flux.css';
+
+/* The three faces, served from this app rather than a font CDN. tokens.css
+   names them; fonts.css is what makes the names resolve.
+
+   Self-hosted on purpose. A CDN link makes the typography a network dependency
+   at render time: on a restricted network — CI, an offline machine, this
+   project's own cloud sandbox — the request fails, every page silently falls
+   back to system fonts, and `composer shot` reports a failure on every screen
+   that is nothing to do with the screen. The design system should not be
+   reachable only when the internet is. scripts/guard.sh keeps it that way. */
+@import './fonts.css';
+
+/* The design system. */
+@import './tokens.css';
+
+@source "../views";
+@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+@source '../../vendor/livewire/flux/stubs/**/*.blade.php';
+@source '../../app/Filament/**/*.php';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ---------------------------------------------------------------------------
+   Bridge: the names Flux and Tailwind's defaults reach for, pointed at the
+   tokens. Flux components then inherit the palette without being overridden.
+   Change colour in tokens.css — never here, never in a Blade view.
+--------------------------------------------------------------------------- */
+@theme {
+    --font-sans: 'Public Sans', ui-sans-serif, system-ui, sans-serif;
+    --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+
+    --color-accent: var(--signal);
+    --color-accent-content: var(--signal);
+    --color-accent-foreground: var(--on-signal);
+}
+
+@layer theme {
+    .dark {
+        --color-accent: var(--signal);
+        --color-accent-content: var(--signal);
+        --color-accent-foreground: var(--on-signal);
+    }
+}
+
+/* Shape. Flux reaches for its own rounded-lg on buttons and inputs; this
+   points controls at --radius-sm instead, so the radius is set in tokens.css
+   like everything else. Unlayered on purpose: Tailwind's utilities sit in @layer
+   utilities, so this wins without !important. */
+[data-flux-button],
+[data-flux-control],
+[data-flux-checkbox] {
+    border-radius: var(--radius-sm);
+}
+
+/* Flux's own field plumbing. Left as the starter kit ships it. */
+[data-flux-field] {
+    @apply grid gap-2;
+}
+
+[data-flux-label] {
+    @apply !mb-0 !leading-tight;
+}
+
+input:focus[data-flux-control],
+textarea:focus[data-flux-control],
+select:focus[data-flux-control] {
+    @apply outline-hidden ring-2 ring-accent ring-offset-2 ring-offset-accent-foreground;
+}

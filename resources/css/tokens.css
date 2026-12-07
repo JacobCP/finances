@@ -1,0 +1,185 @@
+/* ---------------------------------------------------------------------------
+   Design tokens — PLACEHOLDER
+   The single source of truth for colour, type and shape.
+
+   These values are deliberately plain: they exist so the example renders, not
+   as a look to keep or to copy. An app's own look comes from its brief (the
+   Brief section of its spec in .specs/) — who arrives, what they should come
+   away with, how it should sound. Replace the values, rename anything that no
+   longer fits, delete this paragraph and say here what the direction is and
+   why. scripts/guard.sh fails while the word PLACEHOLDER above survives the
+   example being replaced.
+
+   Do not hand-pick a hex value anywhere else in the app. If you need a colour
+   that isn't here, add it here first and give it a name that says what it is
+   for, not what it looks like.
+
+   Tailwind 4 must already be imported by the stylesheet that pulls this in,
+   along with a `dark` variant targeting the `.dark` class.
+--------------------------------------------------------------------------- */
+
+:root {
+  /* Surfaces, back to front */
+  --paper:      #f5f7fa;  /* page background */
+  --surface:    #ffffff;  /* cards, panels, table bodies */
+  --surface-2:  #eef1f6;  /* table headers, inset wells, hover rows */
+  --rule:       #e3e7ed;  /* every border in the app */
+  --rule-strong:#cbd3de;  /* dividers that need to read as structural */
+
+  /* Text */
+  --ink:        #101828;  /* headings and primary body */
+  --slate:      #475467;  /* secondary text, labels, help */
+  --slate-soft: #7b8698;  /* placeholders, disabled, timestamps */
+
+  /* The one saturated colour: actions and focus. */
+  --signal:      #27418f;
+  --signal-hover:#1d3272;
+  --signal-wash: #e9edf9;  /* selected row, active nav, quiet badge fill */
+  --on-signal:   #ffffff;
+
+  /* State. Reserved for state — never decoration. */
+  --flag:      #a97a06;  /* pending / queued / needs attention (text-safe) */
+  --flag-wash: #fbf3dc;
+  --ok:        #0f7b4f;
+  --ok-wash:   #e4f4ec;
+  --alert:     #b42318;
+  --alert-wash:#fdeceb;
+
+  /* Type. Named --type-* rather than --font-*: Tailwind owns the --font-*
+     namespace, and a raw variable with the same name silently cancels the
+     theme entry that reads it. */
+  --type-display: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --type-body:    "Public Sans", ui-sans-serif, system-ui, sans-serif;
+  --type-code:    "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Shape. */
+  --radius-xs: 2px;
+  --radius-sm: 4px;   /* buttons, inputs, selects, checkboxes */
+  --radius-md: 8px;   /* cards, panels, modals */
+  --radius-lg: 12px;  /* nothing yet; reach for it only if md is wrong */
+
+  /* Elevation: one shadow, only for things that float over the page. */
+  --shadow-overlay: 0 12px 32px -8px rgb(16 24 40 / 0.18),
+                    0 2px 6px -2px rgb(16 24 40 / 0.08);
+}
+
+.dark {
+  --paper:      #0e1218;
+  --surface:    #161c24;
+  --surface-2:  #1e252f;
+  --rule:       #262e39;
+  --rule-strong:#38424f;
+
+  --ink:        #e6e9ed;
+  --slate:      #98a2b3;
+  --slate-soft: #6b7686;
+
+  --signal:      #8fa5ee;
+  --signal-hover:#a8b9f3;
+  --signal-wash: #1b2440;
+  --on-signal:   #0e1218;
+
+  --flag:      #e8b923;
+  --flag-wash: #2c2413;
+  --ok:        #3dbe8b;
+  --ok-wash:   #10281f;
+  --alert:     #f97066;
+  --alert-wash:#2c1616;
+
+  --shadow-overlay: 0 12px 32px -8px rgb(0 0 0 / 0.6),
+                    0 2px 6px -2px rgb(0 0 0 / 0.4);
+}
+
+/* Expose the tokens to Tailwind as utilities: bg-paper, text-slate,
+   border-rule, font-display, rounded-sm, shadow-overlay, ... */
+@theme inline {
+  --color-paper:       var(--paper);
+  --color-surface:     var(--surface);
+  --color-surface-2:   var(--surface-2);
+  --color-rule:        var(--rule);
+  --color-rule-strong: var(--rule-strong);
+
+  --color-ink:         var(--ink);
+  --color-slate:       var(--slate);
+  --color-slate-soft:  var(--slate-soft);
+
+  --color-signal:       var(--signal);
+  --color-signal-hover: var(--signal-hover);
+  --color-signal-wash:  var(--signal-wash);
+  --color-on-signal:    var(--on-signal);
+
+  --color-flag:       var(--flag);
+  --color-flag-wash:  var(--flag-wash);
+  --color-ok:         var(--ok);
+  --color-ok-wash:    var(--ok-wash);
+  --color-alert:      var(--alert);
+  --color-alert-wash: var(--alert-wash);
+
+  --font-display: var(--type-display);
+  --font-body:    var(--type-body);
+  --font-mono:    var(--type-code);
+
+  --radius-xs: var(--radius-xs);
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+
+  --shadow-overlay: var(--shadow-overlay);
+}
+
+/* --- Base ---------------------------------------------------------------- */
+
+@layer base {
+  * { border-color: var(--rule); }
+
+  html { -webkit-text-size-adjust: 100%; }
+
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--type-body);
+    font-size: 15px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--type-display);
+    font-weight: 600;
+    color: var(--ink);
+    text-wrap: balance;
+  }
+  /* Negative tracking only where the type is big enough to want it. Below
+     ~20px it closes the word gaps and the line reads as one long word. */
+  h1 { font-size: 1.75rem;   line-height: 1.2;  letter-spacing: -0.018em; }
+  h2 { font-size: 1.3125rem; line-height: 1.25; letter-spacing: -0.012em; }
+  h3 { font-size: 1.0625rem; line-height: 1.35; letter-spacing: normal; }
+  h4 { font-size: 0.9375rem; line-height: 1.4;  letter-spacing: normal; }
+
+  /* Numbers line up in columns. */
+  table, [data-numeric] { font-variant-numeric: tabular-nums; }
+
+  /* Fields sit on the surface colour, a step lighter than the page, so an
+     empty input still reads as somewhere you can type. */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea,
+  select {
+    background-color: var(--surface);
+  }
+
+  /* Focus is always visible and always the same. */
+  :focus-visible {
+    outline: 2px solid var(--signal);
+    outline-offset: 2px;
+    border-radius: var(--radius-xs);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}

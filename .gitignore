@@ -1,0 +1,43 @@
+/.phpunit.cache
+/node_modules
+/public/build
+/public/hot
+/public/storage
+/storage/*.key
+/storage/pail
+/vendor
+.DS_Store
+.env
+.env.backup
+.env.production
+.phpactor.json
+.phpunit.result.cache
+Homestead.json
+Homestead.yaml
+auth.json
+npm-debug.log
+yarn-error.log
+/.fleet
+/.idea
+/.nova
+/.vscode
+/.zed
+
+# screenshots from scripts/shot.mjs
+.shots/
+
+# the dev database
+database/*.sqlite*
+
+# published by Filament; `composer install` regenerates them through the
+# filament:upgrade post-autoload-dump hook, so they are build output
+/public/css/filament
+/public/js/filament
+/public/fonts/filament
+
+# stray env files: .env.temp carried a live token into a git add -A once
+.env.*
+!.env.example
+
+# the phpstan phar, fetched by scripts/phpstan.sh — a tool, not source
+/tools
