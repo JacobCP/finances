@@ -1,8 +1,8 @@
 {
     "$schema": "https://getcomposer.org/schema.json",
-    "name": "jacobcp/laravel-starter",
+    "name": "app/finances",
     "type": "project",
-    "description": "A clone-and-rename starting point: accounts, a database, an admin panel, email, SMS, and a design system.",
+    "description": "Finances",
     "keywords": [
         "laravel",
         "framework"
