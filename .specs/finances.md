@@ -1,0 +1,238 @@
+# Finances
+
+## What
+
+A private web app where Jacob sees and steers all his money in one place:
+personal, business and charity accounts in Canada and the US, in CAD and USD,
+plus investments and loans. Bank and card data arrives by itself where possible
+(Plaid), by CSV/OFX import where not. Every real dollar is assigned to a
+virtual envelope that reflects Jacob's own plan for it, independent of how the
+books record it. Ma'aser is set aside from income as it arrives and tracked
+until it is taken. Investments, properties included, show cash flow,
+appreciation and an annualized return. It replaces the Access Money Organizer,
+the Access Deals tracker and the Airtable base, and has to be faster to keep up
+than any of them.
+
+## Areas
+
+- **Accounts:** real bank, card, cash and brokerage accounts, each owned by an
+  entity and in one currency, filled by Plaid or by CSV/OFX import.
+- **Envelopes:** virtual pots holding Cash, Assets and Loans, each kept apart
+  in CAD and USD.
+- **Transactions:** the review list, rules, splits, combined lines, categories,
+  tags, notes and files.
+- **Envelope moves:** transfers between envelopes and virtual currency
+  exchanges.
+- **Investments:** one stock, one property or a whole account, valued by hand,
+  grouped freely, with returns.
+- **Loans:** given and taken, tied to an envelope, paid off in parts.
+- **Ma'aser:** set aside from each income into a ma'aser envelope; taken vs
+  still to take.
+- **Main screen, reports and charts.**
+- **To-dos.**
+
+## Decided
+
+Who and how
+- Single user, Jacob. Sign in with username and password; no second factor
+  for now. Registration closes once the one account exists. *(Jacob; closing
+  registration: Claude)*
+- This is Jacob's own view of his money, not books. Nothing goes to
+  bookkeepers or accountants; no exports for them. *(Jacob)*
+- QuickBooks is not connected. Business accounts come in from their bank
+  feeds like any other account. *(Jacob)*
+- Entities: personal, each business name, and the charity. Each account
+  belongs to one entity, and lists and reports can filter by entity.
+  *(Jacob; filter: Claude)*
+- Envelopes may hold money from any entity, the charity included. *(Jacob)*
+- Fast entry and review is a goal in itself: Airtable was dropped because
+  entry was slow, its automations clumsy and its limits too many. *(Jacob)*
+
+Accounts and data in
+- Plaid first, on the free Trial plan (10 bank logins), moving to
+  pay-as-you-go if needed. If Plaid refuses or a bank won't connect, SimpleFIN
+  Bridge, then CSV/OFX import. Import works for every account regardless.
+  *(Jacob)*
+- Plaid's keys and tokens are stored encrypted. *(Claude)*
+- Each account can have a usual envelope. A transaction no rule places
+  still waits in the review list, with that envelope filled in, so one
+  click confirms it. Only rules assign on their own. *(Claude)*
+- Reconciliation: a feed-connected account is checked against the bank's
+  balance automatically; a cash or import-only account gets a balance Jacob
+  enters on a date. A difference is fixed with a correction entry carrying a
+  note. *(Jacob)*
+
+Envelopes
+- Each envelope has Cash, Assets and Loans, each kept separately in CAD and
+  USD. Assets and Loans are hidden on envelopes that have none. *(Jacob)*
+- Only Cash has to match the real accounts: per currency, all envelopes' Cash
+  equals all accounts' balances. There is no "Unassigned" envelope; a
+  mismatch is shown as "not balanced" with the amount left to place.
+  *(Jacob)*
+- An envelope may go negative. It is shown in red; no special listing.
+  *(Jacob)*
+- Combined CAD/USD totals are a view only, at the day's real rate, never a
+  fixed rate. *(Jacob; real rate: Claude)*
+- Reports can combine or separate Cash, Assets and Loans, and CAD and USD.
+  *(Jacob)*
+
+Transactions
+- New transactions are placed by rules (account, payee and so on). Whatever
+  no rule places waits in a review list, and the main screen shows "not
+  balanced" until it is cleared. *(Jacob)*
+- A transaction can be split across envelopes and categories, each part with
+  its own description. *(Jacob)*
+- Several bank transactions can be combined into one line with a date range;
+  the originals stay underneath, so Cash still matches the bank. *(Jacob)*
+- Each line has one category, with a subcategory if needed, for income and
+  for expenses, plus any number of tags. *(Jacob)*
+- Every transaction can carry notes and linked files. *(Jacob)*
+- Transfers between Jacob's own accounts arrive as two bank transactions that
+  he matches; matching can add an envelope move at the same time. *(Jacob)*
+- Types, groups and counterparties are picked from lists, not free text.
+  *(Claude)*
+- Balances are always calculated from entries, never stored. If that ever
+  slows down, running totals are stored and checked nightly against the
+  entries. *(Claude, agreed by Jacob)*
+- An "Opening balance" entry sets a starting amount on an account, envelope,
+  investment or loan. It never counts as income, never triggers ma'aser and
+  never counts toward returns. *(Claude)*
+- Each account, envelope, investment and loan is marked "confirmed" or
+  "provisional", so starting balances can be added piece by piece, backdated,
+  and revisited. *(Claude)*
+- Start date: now. Past balances (likely from Airtable) are added later,
+  piece by piece; no full import of the Access history. *(Jacob)*
+
+Envelope moves
+- A transfer between envelopes is one entry with two sides. *(Claude)*
+- A virtual currency exchange: Jacob enters the envelope, amount, direction
+  and rate, and picks the envelope that takes the opposite side (the last one
+  used is filled in). Four linked entries are created and shown as one
+  exchange. Real balances do not change. *(Jacob)*
+
+Investments
+- An investment is whatever suits the case: one stock, one property or a whole
+  brokerage account. Properties are investments. *(Jacob)*
+- Each investment belongs to exactly one envelope and counts as its Assets.
+  *(Jacob)*
+- Groups are named by Jacob; an investment can be in several. *(Jacob)*
+- Values are entered by hand, as dated valuations; no market prices. *(Jacob)*
+- A transaction linked to an investment has a role: Capital in, Capital
+  returned, Income or Expense. *(Claude's suggestion, accepted by Jacob)*
+- A revaluation is recorded as virtual income or loss in the investment's
+  envelope and can count toward ma'aser like any other income. *(Jacob)*
+- Cash an investment pays out lands in the Cash of its own envelope.
+  *(Jacob)*
+- Each investment shows profit, total return % and annualized return (XIRR),
+  each split into cash flow (income − expenses) and appreciation, while held
+  and at sale, with the itemized lines underneath. *(Jacob)*
+- An investment can record future commitments (such as pre-construction
+  payments). They show as "promised" in its envelope; available = balance −
+  promised. *(Jacob)*
+- A mortgage or line of credit on a property is a loan taken, linked to the
+  investment, so it shows value and equity. *(Jacob)*
+- Partner deals: only Jacob's own share is recorded; no settlement view.
+  *(Jacob)*
+
+Loans
+- Each loan is its own record: who, direction, amount, currency, envelope.
+  A loan given moves money from the envelope's Cash into its Loans; each
+  payment moves it back. A loan taken is the reverse. Each shows what is
+  still owed and closes itself at zero. *(Jacob; closing: Claude)*
+
+Ma'aser
+- Each income category has a default rate (10%, 20% or another), changeable
+  on any single transaction, including to a custom amount. *(Jacob)*
+- An income can carry an optional deduction with a reason before ma'aser is
+  figured. Results are rounded to the cent. *(Jacob)*
+- When income is recorded, the ma'aser is set aside automatically into the
+  ma'aser envelope Jacob picks each time, at the full rate by default. He can
+  change it; anything he lowers shows as still to take. *(Jacob)*
+- "Taken" means moved into a ma'aser envelope; giving it away is not tracked
+  separately. Each income shows due, taken and still to take; totals are per
+  ma'aser envelope and currency. *(Jacob)*
+- When paying out of a ma'aser envelope, Jacob can cover a percent or an
+  amount from another envelope he picks. *(Jacob)*
+- Each investment shows its earnings, the ma'aser due on them and what was
+  taken. *(Jacob)*
+- Which income counts and at what rate is always Jacob's choice; the app
+  computes, it never decides. *(Claude)*
+
+Main screen, reports and to-dos
+- Main screen: every envelope's balances, whether Cash matches the accounts,
+  and how many transactions wait for review. *(Jacob)*
+- Envelope history: every change to Cash, Assets and Loans with a running
+  balance, filterable by currency, category, tag and date. *(Jacob)*
+- Investment cash-flow report by month, quarter or year, by investment or
+  group. *(Jacob)*
+- Charts over time for envelopes, accounts, investments and net worth.
+  *(Jacob)*
+- A simple to-do list; an item can link to an investment, loan or
+  transaction. *(Jacob)*
+- Nightly backups. *(Claude, agreed by Jacob)*
+
+## Not doing
+
+- Bookkeeping, a chart of accounts, or any export for bookkeepers.
+- A QuickBooks connection.
+- Market prices or live valuations for investments.
+- Separate deal "events"; notes and files on transactions replace them.
+- Partner settlement views.
+- Importing the Access history or the Airtable base wholesale.
+- A second user, roles or sharing.
+- Two-factor sign-in, for now.
+- Tax reports or charity filings.
+
+## Build order
+
+Jacob wants everything; this is the order it gets built in.
+
+1. **Accounts, envelopes, transactions:** entities, accounts, envelopes with
+   Cash in CAD and USD, entries with two sides, opening balances, the
+   balance check, splits, categories, tags, notes and files.
+2. **Data in:** CSV/OFX import, then Plaid, rules and the review list,
+   combined lines, transfer matching, reconciliation.
+3. **Envelope moves:** transfers and virtual currency exchange.
+4. **Ma'aser:** rates, deductions, automatic set-aside, covering, due vs
+   taken.
+5. **Investments and loans:** Assets and Loans on envelopes, roles,
+   valuations, groups, returns, commitments, linked mortgages.
+6. **Main screen, history, reports, charts, to-dos.**
+
+The look (AGENTS.md's design direction) is set before step 6's screens are
+built, and checked on each screen after.
+
+## Done when
+
+Tests in `tests/Feature`:
+- `EnvelopeBalanceTest`: per currency, envelope Cash equals account balances;
+  a mismatch reports "not balanced" with the amount left to place; negative
+  envelopes are allowed.
+- `OpeningBalanceTest`: a backdated opening balance updates later balances,
+  triggers no ma'aser and counts toward no return.
+- `SplitAndCombineTest`: a split spreads one transaction across envelopes; a
+  combined line keeps its originals and the bank balance.
+- `ImportTest`: a CSV and an OFX file import once, with no duplicates on a
+  second import.
+- `PlaidSyncTest`: synced transactions land through rules or in the review
+  list, with Plaid faked.
+- `TransferMatchTest`: two bank transactions match into one transfer, with an
+  optional envelope move.
+- `CurrencyExchangeTest`: an exchange creates four linked entries and leaves
+  real balances unchanged.
+- `MaaserTest`: income sets aside rate × (amount + deduction) into the chosen
+  envelope; a lowered amount shows as still to take; covering moves the
+  chosen part.
+- `InvestmentReturnTest`: roles and valuations give profit, total %, XIRR,
+  cash flow and appreciation; commitments reduce available.
+- `LoanTest`: a loan given or taken moves Cash and Loans, payments reduce the
+  balance, and it closes at zero.
+- `ReconciliationTest`: a correction entry clears a difference against a
+  bank or entered balance.
+- `SingleUserTest`: registration closes once the account exists; every page
+  needs sign-in.
+
+`composer shot` routes: `/dashboard`, `/accounts`, `/envelopes`,
+`/envelopes/{id}`, `/transactions`, `/review`, `/investments`,
+`/investments/{id}`, `/loans`, `/maaser`, `/reports`, `/todos`, and
+`--guest /login`.
