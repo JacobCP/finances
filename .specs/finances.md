@@ -54,7 +54,9 @@ Accounts and data in
   Bridge, then CSV/OFX import. Import works for every account regardless.
   *(Jacob)*
 - Plaid's keys and tokens are stored encrypted. *(Claude)*
-- Each account has a default envelope that its rules start from. *(Claude)*
+- Each account can have a usual envelope. A transaction no rule places
+  still waits in the review list, with that envelope filled in, so one
+  click confirms it. Only rules assign on their own. *(Claude)*
 - Reconciliation: a feed-connected account is checked against the bank's
   balance automatically; a cash or import-only account gets a balance Jacob
   enters on a date. A difference is fixed with a correction entry carrying a
