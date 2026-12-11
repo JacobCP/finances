@@ -188,9 +188,13 @@ new #[Title('Bank feeds · Finances')] class extends Component {
             }
 
             DB::transaction(function () use ($connection, $feed, $feedId, $currency, $entityId, $from) {
-                $name = trim($feed['name'].($feed['mask'] ? ' '.$feed['mask'] : ''));
-                if (Account::query()->where('name', $name)->where('currency', $currency)->exists()) {
-                    $name .= ' ('.$connection->institution.')';
+                // Account names are unique ignoring case and spaces, since
+                // the command bar finds an account by its name.
+                $taken = Account::query()->pluck('name')->map(fn ($n) => \App\Support\Name::key($n))->flip();
+                $base = mb_substr(\App\Support\Name::clean($feed['name'].($feed['mask'] ? ' '.$feed['mask'] : '')), 0, 80);
+                $name = $base;
+                for ($n = 1; isset($taken[\App\Support\Name::key($name)]); $n++) {
+                    $name = $n === 1 ? $base.' ('.mb_substr((string) $connection->institution, 0, 15).')' : $base.' '.$n;
                 }
                 Account::create([
                     'entity_id' => $entityId,

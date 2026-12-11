@@ -16,6 +16,7 @@ use App\Models\Envelope;
 use App\Models\Rule;
 use App\Models\User;
 use App\Support\Balances;
+use App\Support\Bank\BankSync;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
@@ -119,6 +120,33 @@ class PlaidSyncTest extends TestCase
         $this->assertNotNull($connection->last_synced_at);
         Http::assertSent(fn (Request $request) => $request->url() === 'https://sandbox.plaid.com/transactions/sync'
             && $request['access_token'] === 'access-sandbox-secret-token' && ! isset($request['cursor']));
+    }
+
+    public function test_tying_an_account_during_a_sync_keeps_its_reset_and_syncs_again(): void
+    {
+        Queue::fake();
+        $connection = $this->connection();
+        $connection->update(['cursor' => 'c-old', 'last_synced_at' => now()->subHour()]);
+        $this->fed($connection);
+
+        Http::fake([
+            // While the bank answers, Jacob ties a new account: the cursor
+            // is reset so its history comes in (connections page, bringIn).
+            'sandbox.plaid.com/transactions/sync' => function () use ($connection) {
+                BankConnection::query()->whereKey($connection->id)->update(['cursor' => null, 'last_synced_at' => null]);
+
+                return Http::response(['added' => [], 'modified' => [], 'removed' => [], 'has_more' => false, 'next_cursor' => 'c-next']);
+            },
+            'sandbox.plaid.com/accounts/get' => Http::response(['accounts' => []]),
+        ]);
+
+        app(BankSync::class)->run($connection);
+
+        $connection->refresh();
+        $this->assertNull($connection->cursor, 'the reset outlives the sync that was running');
+        $this->assertNull($connection->last_synced_at);
+        $this->assertSame(ConnectionStatus::Connected, $connection->status);
+        Queue::assertPushed(SyncBankConnection::class, fn ($job) => $job->connectionId === $connection->id);
     }
 
     public function test_a_line_arrives_once_even_when_plaid_sends_it_again(): void

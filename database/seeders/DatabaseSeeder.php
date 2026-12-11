@@ -6,11 +6,16 @@ use App\Enums\AccountKind;
 use App\Enums\CategoryKind;
 use App\Enums\Currency;
 use App\Enums\EntityKind;
+use App\Enums\LoanDirection;
 use App\Enums\Standing;
 use App\Models\Account;
 use App\Models\Category;
+use App\Models\Commitment;
 use App\Models\Entity;
 use App\Models\Envelope;
+use App\Models\Investment;
+use App\Models\InvestmentGroup;
+use App\Models\Loan;
 use App\Models\Rule;
 use App\Models\Tag;
 use App\Models\User;
@@ -128,5 +133,23 @@ class DatabaseSeeder extends Seeder
         // above stays as it is.
         Ledger::recordMove($envelopes['Long Term Savings'], $envelopes['Set Aside: Car'], Currency::CAD, 500_00, $start->copy()->addDays(6), 'Winter tires');
         Ledger::exchange($envelopes['Nonna Money'], Currency::USD, 1_000_00, Rate::parse('1.3725'), $savings, $start->copy()->addDays(9));
+
+        // Investments and loans, from openings and a valuation: Assets and
+        // Loans, which the balance check leaves alone.
+        $properties = InvestmentGroup::create(['name' => 'Properties']);
+        $pine = Investment::create(['name' => 'Pine Street', 'envelope_id' => $envelopes['Nonna Money']->id, 'currency' => Currency::USD]);
+        $pine->groups()->attach($properties);
+        Ledger::setHoldingOpening($pine, 400_000_00, Carbon::parse('2024-06-01'));
+        Ledger::value($pine, Carbon::parse('2026-11-15'), 412_000_00, null, 'Broker estimate');
+        $mortgage = Loan::create(['name' => 'Mortgage on Pine Street', 'direction' => LoanDirection::Taken, 'currency' => Currency::USD, 'envelope_id' => $envelopes['Nonna Money']->id, 'investment_id' => $pine->id]);
+        Ledger::setHoldingOpening($mortgage, 186_400_00, $start);
+
+        $condo = Investment::create(['name' => 'Harbour Condo', 'envelope_id' => $savings->id, 'currency' => Currency::CAD, 'standing' => Standing::Provisional]);
+        $condo->groups()->attach($properties);
+        Ledger::setHoldingOpening($condo, 50_000_00, Carbon::parse('2025-09-01'));
+        Commitment::create(['investment_id' => $condo->id, 'amount' => 25_000_00, 'due_on' => '2027-03-01', 'description' => 'Second deposit']);
+
+        $moshe = Loan::create(['name' => 'Moshe', 'direction' => LoanDirection::Given, 'currency' => Currency::CAD, 'envelope_id' => $savings->id]);
+        Ledger::setHoldingOpening($moshe, 15_000_00, $start);
     }
 }

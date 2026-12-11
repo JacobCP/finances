@@ -5,6 +5,7 @@ namespace App\Support\Bank;
 use App\Enums\BalanceSource;
 use App\Enums\BankProvider;
 use App\Enums\ConnectionStatus;
+use App\Jobs\SyncBankConnection;
 use App\Models\Account;
 use App\Models\BankConnection;
 use App\Models\Entry;
@@ -36,12 +37,19 @@ class BankSync
     /** @return array{added: int, placed: int, changed: int, removed: int} */
     public function run(BankConnection $connection): array
     {
+        // Where this sync starts from. Tying a new account resets these
+        // while a sync may be running; that reset must outlive this sync.
+        $startedFrom = [$connection->cursor, $connection->last_synced_at?->getTimestamp()];
         $result = $this->fetch($connection);
         $mapped = $connection->accounts()->get()->keyBy('feed_account_id');
         $counts = ['added' => 0, 'placed' => 0, 'changed' => 0, 'removed' => 0];
         $problems = [];
+        $resetMeanwhile = false;
 
-        DB::transaction(function () use ($connection, $result, $mapped, &$counts, &$problems) {
+        DB::transaction(function () use ($connection, $result, $mapped, $startedFrom, &$counts, &$problems, &$resetMeanwhile) {
+            $now = BankConnection::query()->lockForUpdate()->find($connection->id);
+            $resetMeanwhile = $now !== null && [$now->cursor, $now->last_synced_at?->getTimestamp()] !== $startedFrom;
+
             $rules = new Rules;
             $feeds = collect($result->accounts)->keyBy('id');
 
@@ -89,14 +97,27 @@ class BankSync
 
             $connection->update([
                 'feed_accounts' => $result->accounts,
-                // An account skipped for its currency would lose its lines for
-                // good past a new cursor; keep the old one until it is fixed.
-                'cursor' => $problems === [] ? ($result->cursor ?? $connection->cursor) : $connection->cursor,
                 'status' => ConnectionStatus::Connected,
                 'last_error' => $problems === [] ? null : implode(' ', $problems),
-                'last_synced_at' => now(),
             ]);
+
+            // A reset made while this sync ran stays, so the next sync
+            // starts from the beginning for the account just tied. An
+            // account skipped for its currency would lose its lines for good
+            // past a new cursor; the old one stays until it is fixed.
+            if (! $resetMeanwhile) {
+                $connection->update([
+                    'cursor' => $problems === [] ? ($result->cursor ?? $connection->cursor) : $connection->cursor,
+                    'last_synced_at' => now(),
+                ]);
+            }
         });
+
+        // The sync asked for with the reset was dropped while this one ran
+        // (two never run at once); ask again once this one has let go.
+        if ($resetMeanwhile) {
+            SyncBankConnection::dispatch($connection->id)->delay(now()->addMinute());
+        }
 
         return $counts;
     }

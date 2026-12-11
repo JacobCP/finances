@@ -5,9 +5,14 @@ namespace App\Support;
 use App\Enums\Bucket;
 use App\Enums\Currency;
 use App\Enums\EntryKind;
+use App\Enums\InvestmentRole;
+use App\Enums\LoanDirection;
 use App\Models\Account;
+use App\Models\Commitment;
 use App\Models\Entry;
 use App\Models\Envelope;
+use App\Models\Investment;
+use App\Models\Loan;
 use App\Models\Posting;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
@@ -79,7 +84,7 @@ class Ledger
                 throw new InvalidArgumentException('This transaction is placed through its combined line.');
             }
             if ($account->currency !== static::currencyOf($entry->combinedLine)) {
-                throw new InvalidArgumentException('A combined line keeps one currency.');
+                throw new InvalidArgumentException('Its combined line is kept in another currency. Take it out of the line first, then change the account.');
             }
             // A transfer side keeps its account and direction, or the pair
             // would stop being money out of one account into another.
@@ -91,6 +96,13 @@ class Ledger
         }
 
         return DB::transaction(function () use ($entry, $account, $date, $payee, $amount, $splits, $notes) {
+            // A sync may have deleted it since the form was opened.
+            $entry = static::stillThere($entry, 'transaction');
+            $holding = $entry->investment ?? $entry->loan;
+            if ($holding && $holding->currency !== $account->currency) {
+                throw new InvalidArgumentException("This is linked to {$holding->name}, kept in {$holding->currency->value}. Pick an account in {$holding->currency->value}, or unlink it first.");
+            }
+
             $entry->update([
                 'date' => $date->toDateString(),
                 'payee' => $payee,
@@ -99,6 +111,13 @@ class Ledger
 
             $entry->postings()->delete();
             static::writeSides($entry, $account, $amount, $splits);
+
+            if ($entry->isLinked()) {
+                static::writeHoldingSide($entry);
+                if ($entry->investment) {
+                    static::restate($entry->investment);
+                }
+            }
 
             return $entry->refresh();
         });
@@ -155,6 +174,9 @@ class Ledger
         foreach ($originals as $original) {
             if ($original->kind !== EntryKind::Transaction || $original->combined_id !== null) {
                 throw new InvalidArgumentException('Only transactions not yet in a line are combined.');
+            }
+            if ($original->isLinked()) {
+                throw new InvalidArgumentException('One of these is linked to an investment or a loan. Unlink it there first.');
             }
         }
 
@@ -391,6 +413,9 @@ class Ledger
         }
         if ($first->is($second)) {
             throw new InvalidArgumentException('Pick two different transactions.');
+        }
+        if ($first->isLinked() || $second->isLinked()) {
+            throw new InvalidArgumentException('One of these is linked to an investment or a loan. Unlink it there first.');
         }
 
         $a = $first->accountPostings()->first();
@@ -746,12 +771,27 @@ class Ledger
             // Inside a line or a transfer, the line then waits for the
             // difference the same way.
             $side?->update(['amount' => $amount]);
+
+            // An investment's value or a loan's balance follows the money.
+            if ($entry->isLinked()) {
+                static::writeHoldingSide($entry);
+                if ($entry->investment) {
+                    static::restate($entry->investment);
+                }
+            }
         });
     }
 
     /** The currency an entry's money is in: its account side, or its originals'. */
     public static function currencyOf(Entry $entry): Currency
     {
+        // A valuation has no account side; its one posting is the
+        // investment's.
+        if ($entry->kind === EntryKind::Revaluation) {
+            return $entry->postings()->first()?->currency
+                ?? throw new InvalidArgumentException('This valuation has no posting.');
+        }
+
         $posting = $entry->kind->holdsOriginals()
             ? Posting::query()->whereIn('entry_id', $entry->originals()->select('id'))->whereNotNull('account_id')->first()
             : $entry->postings()->whereNotNull('account_id')->first();
@@ -836,6 +876,446 @@ class Ledger
                 ->where('bucket', Bucket::Cash))
             ->with('postings')
             ->first();
+    }
+
+    // Investments and loans ----------------------------------------------
+    //
+    // A transaction linked to an investment or a loan keeps its account
+    // side; its envelope side is the investment's or loan's envelope. Its
+    // holding side is one more envelope posting, in Assets (an investment's
+    // capital) or Loans (a loan's principal), worked out from the account
+    // side by writeHoldingSide, so it follows the money when the bank
+    // changes an amount or Jacob edits the transaction.
+
+    /**
+     * Link a bank, card or cash transaction to an investment: its whole
+     * amount lands in (or leaves) the Cash of the investment's envelope,
+     * and capital moves the investment's value the other way. A commitment
+     * tied to it stops being promised.
+     */
+    public static function linkInvestment(Entry $entry, Investment $investment, InvestmentRole $role, ?int $categoryId = null, ?Commitment $commitment = null): Entry
+    {
+        return DB::transaction(function () use ($entry, $investment, $role, $categoryId, $commitment) {
+            $entry = static::stillThere($entry, 'transaction');
+            $amount = static::linkableAmount($entry, $investment->currency);
+
+            if ($role->sign() * $amount < 0) {
+                throw new InvalidArgumentException('Capital in and expenses are money out; capital returned and income are money in. Pick the role that matches this transaction.');
+            }
+            if ($commitment && ($commitment->investment_id !== $investment->id || ! $commitment->isPromised())) {
+                throw new InvalidArgumentException('That commitment is not open on this investment. Pick another, or none.');
+            }
+
+            $before = $entry->investment;
+            $categoryId ??= $entry->envelopePostings()->whereNotNull('category_id')->value('category_id');
+
+            $entry->envelopePostings()->delete();
+            $entry->update(['investment_id' => $investment->id, 'investment_role' => $role, 'loan_id' => null, 'loan_interest' => 0]);
+            $entry->postings()->create([
+                'envelope_id' => $investment->envelope_id,
+                'bucket' => Bucket::Cash,
+                'currency' => $investment->currency,
+                'amount' => $amount,
+                'category_id' => $categoryId,
+            ]);
+            static::writeHoldingSide($entry);
+
+            $commitment?->update(['entry_id' => $entry->id]);
+
+            if ($before && ! $before->is($investment)) {
+                static::restate($before);
+            }
+            static::restate($investment);
+
+            return $entry->refresh();
+        });
+    }
+
+    /**
+     * A new transaction for an investment: money out of or into $account,
+     * $amount (above zero) in the role's direction, linked at once.
+     */
+    public static function recordInvestmentMoney(Investment $investment, Account $account, CarbonInterface $date, InvestmentRole $role, int $amount, ?string $payee = null, ?int $categoryId = null, ?string $notes = null, ?Commitment $commitment = null): Entry
+    {
+        if ($amount <= 0) {
+            throw new InvalidArgumentException('Type an amount above zero.');
+        }
+        if ($account->currency !== $investment->currency) {
+            throw new InvalidArgumentException("{$investment->name} is kept in {$investment->currency->value}. Pick an account in {$investment->currency->value}.");
+        }
+
+        return DB::transaction(function () use ($investment, $account, $date, $role, $amount, $payee, $categoryId, $notes, $commitment) {
+            $entry = static::recordTransaction($account, $date, $payee ?? $investment->name, $role->sign() * $amount, [], $notes);
+
+            return static::linkInvestment($entry, $investment, $role, $categoryId, $commitment);
+        });
+    }
+
+    /**
+     * Link a bank, card or cash transaction to a loan: money lent or
+     * borrowed, or a payment. Its amount lands in (or leaves) the Cash of the
+     * loan's envelope; the principal moves the loan's balance the other way.
+     * $interest (cents, of a payment only) stays in Cash under its own
+     * category and leaves the balance alone.
+     */
+    public static function linkLoan(Entry $entry, Loan $loan, int $interest = 0, ?int $interestCategoryId = null): Entry
+    {
+        return DB::transaction(function () use ($entry, $loan, $interest, $interestCategoryId) {
+            $entry = static::stillThere($entry, 'transaction');
+            $amount = static::linkableAmount($entry, $loan->currency);
+            $sign = $amount < 0 ? -1 : 1;
+
+            if ($interest < 0 || $interest > abs($amount)) {
+                throw new InvalidArgumentException('The interest is part of the payment: between zero and '.Money::format(abs($amount)).'.');
+            }
+            if ($interest > 0 && ! static::isLoanPayment($loan, $amount)) {
+                throw new InvalidArgumentException($loan->direction === LoanDirection::Given
+                    ? 'Interest comes with money paid back to you. Money going out is more lent, with no interest.'
+                    : 'Interest comes with a payment you make. Money coming in is more borrowed, with no interest.');
+            }
+
+            $before = $entry->investment;
+            $entry->envelopePostings()->delete();
+            $entry->update(['loan_id' => $loan->id, 'loan_interest' => $interest, 'investment_id' => null, 'investment_role' => null]);
+
+            $principal = $amount - $sign * $interest;
+            foreach ([[$principal, null, ($loan->direction === LoanDirection::Given ? 'Loan to ' : 'Loan from ').$loan->name], [$sign * $interest, $interestCategoryId, 'Interest']] as [$part, $categoryId, $description]) {
+                if ($part !== 0) {
+                    $entry->postings()->create([
+                        'envelope_id' => $loan->envelope_id,
+                        'bucket' => Bucket::Cash,
+                        'currency' => $loan->currency,
+                        'amount' => $part,
+                        'category_id' => $categoryId,
+                        'description' => $description,
+                    ]);
+                }
+            }
+            static::writeHoldingSide($entry);
+
+            if ($before) {
+                static::restate($before);
+            }
+
+            return $entry->refresh();
+        });
+    }
+
+    /**
+     * A new transaction for a loan: $amount on $account, signed as the bank
+     * has it (money out negative), linked at once.
+     */
+    public static function recordLoanMoney(Loan $loan, Account $account, CarbonInterface $date, int $amount, int $interest = 0, ?int $interestCategoryId = null, ?string $payee = null, ?string $notes = null): Entry
+    {
+        if ($amount === 0) {
+            throw new InvalidArgumentException('Type an amount above zero.');
+        }
+        if ($account->currency !== $loan->currency) {
+            throw new InvalidArgumentException("This loan is kept in {$loan->currency->value}. Pick an account in {$loan->currency->value}.");
+        }
+
+        return DB::transaction(function () use ($loan, $account, $date, $amount, $interest, $interestCategoryId, $payee, $notes) {
+            $entry = static::recordTransaction($account, $date, $payee ?? $loan->name, $amount, [], $notes);
+
+            return static::linkLoan($entry, $loan, $interest, $interestCategoryId);
+        });
+    }
+
+    /** Whether money of $amount on an account pays a loan down, rather than adding to it. */
+    public static function isLoanPayment(Loan $loan, int $amount): bool
+    {
+        return ($amount > 0) === ($loan->direction === LoanDirection::Given);
+    }
+
+    /**
+     * Take a transaction off its investment or loan. It stays where its
+     * Cash was placed; only the value or balance it moved goes back.
+     */
+    public static function unlink(Entry $entry): Entry
+    {
+        return DB::transaction(function () use ($entry) {
+            $entry = static::stillThere($entry, 'transaction');
+            if (! $entry->kind->isPlacedLikeATransaction()) {
+                throw new InvalidArgumentException('Only a transaction is unlinked. Delete a valuation or change an opening value instead.');
+            }
+
+            $before = $entry->investment;
+            $entry->postings()->where('bucket', '!=', Bucket::Cash)->delete();
+            $entry->update(['investment_id' => null, 'investment_role' => null, 'loan_id' => null, 'loan_interest' => 0]);
+            Commitment::query()->where('entry_id', $entry->id)->update(['entry_id' => null]);
+
+            if ($before) {
+                static::restate($before);
+            }
+
+            return $entry->refresh();
+        });
+    }
+
+    /**
+     * An investment's value on a day, entered by hand. Its posting is the
+     * change in the envelope's Assets since the value before; with an
+     * income category it is virtual income (or loss) and can count toward
+     * ma'aser. Pass $entry to change one already recorded.
+     */
+    public static function value(Investment $investment, CarbonInterface $date, int $value, ?int $categoryId = null, ?string $notes = null, ?Entry $entry = null): Entry
+    {
+        if ($value < 0) {
+            throw new InvalidArgumentException('A value is zero or more. Record a loan on it as a loan.');
+        }
+
+        return DB::transaction(function () use ($investment, $date, $value, $categoryId, $notes, $entry) {
+            $fields = [
+                'date' => $date->toDateString(),
+                'payee' => 'Valued at '.Money::format($value),
+                'notes' => $notes,
+                'valuation' => $value,
+            ];
+
+            if ($entry) {
+                $entry = static::stillThere($entry, 'valuation');
+                if ($entry->kind !== EntryKind::Revaluation || $entry->investment_id !== $investment->id) {
+                    throw new InvalidArgumentException('That is not one of this investment\'s valuations.');
+                }
+                $entry->update($fields);
+                $entry->postings()->update(['category_id' => $categoryId]);
+            } else {
+                $entry = Entry::create($fields + ['kind' => EntryKind::Revaluation, 'investment_id' => $investment->id]);
+                $entry->postings()->create([
+                    'envelope_id' => $investment->envelope_id,
+                    'bucket' => Bucket::Assets,
+                    'currency' => $investment->currency,
+                    'amount' => 0,
+                    'category_id' => $categoryId,
+                    'description' => 'Change in value',
+                ]);
+            }
+
+            static::restate($investment);
+
+            return $entry->refresh();
+        });
+    }
+
+    /** Delete a valuation; what was set aside for it as ma'aser goes with it. */
+    public static function deleteValuation(Entry $entry): void
+    {
+        if ($entry->kind !== EntryKind::Revaluation) {
+            throw new InvalidArgumentException('Only a valuation is deleted this way.');
+        }
+
+        DB::transaction(fn () => $entry->delete());
+    }
+
+    /**
+     * Work out every valuation's change again, in date order: each is the
+     * value entered less the value just before it (the opening value,
+     * capital in and returned, and the valuation before). Changed in place,
+     * so ma'aser set aside for a valuation stays tied to it.
+     */
+    public static function restate(Investment $investment): void
+    {
+        DB::transaction(function () use ($investment) {
+            $entries = Entry::query()
+                ->where('investment_id', $investment->id)
+                ->with(['postings' => fn ($q) => $q->where('bucket', Bucket::Assets)])
+                ->get()
+                ->sortBy(fn (Entry $e) => [$e->date->toDateString(), $e->kind === EntryKind::Revaluation ? 1 : 0, $e->id])
+                ->values();
+
+            $value = 0;
+            foreach ($entries as $entry) {
+                if ($entry->kind !== EntryKind::Revaluation) {
+                    $value += (int) $entry->postings->sum('amount');
+
+                    continue;
+                }
+
+                $change = (int) $entry->valuation - $value;
+                $posting = $entry->postings->first();
+                if (! $posting) {
+                    $entry->postings()->create([
+                        'envelope_id' => $investment->envelope_id,
+                        'bucket' => Bucket::Assets,
+                        'currency' => $investment->currency,
+                        'amount' => $change,
+                        'description' => 'Change in value',
+                    ]);
+                } elseif ($posting->amount !== $change || $posting->envelope_id !== $investment->envelope_id) {
+                    $posting->update(['amount' => $change, 'envelope_id' => $investment->envelope_id]);
+                }
+                $value = (int) $entry->valuation;
+            }
+        });
+    }
+
+    /**
+     * Move an investment to another envelope: its value goes with it. Cash
+     * it paid in or out before stays where it landed.
+     */
+    public static function moveInvestment(Investment $investment, Envelope $envelope): void
+    {
+        DB::transaction(function () use ($investment, $envelope) {
+            $investment->update(['envelope_id' => $envelope->id]);
+            Posting::query()
+                ->whereIn('entry_id', Entry::query()->where('investment_id', $investment->id)->select('id'))
+                ->where('bucket', Bucket::Assets)
+                ->update(['envelope_id' => $envelope->id]);
+        });
+    }
+
+    /** Move a loan to another envelope: what it still owes goes with it. */
+    public static function moveLoan(Loan $loan, Envelope $envelope): void
+    {
+        DB::transaction(function () use ($loan, $envelope) {
+            $loan->update(['envelope_id' => $envelope->id]);
+            Posting::query()
+                ->whereIn('entry_id', Entry::query()->where('loan_id', $loan->id)->select('id'))
+                ->where('bucket', Bucket::Loans)
+                ->update(['envelope_id' => $envelope->id]);
+        });
+    }
+
+    /**
+     * An investment's starting value or a loan's starting balance (what is
+     * still owed, above zero), dated when it stood there. One each: setting
+     * it again replaces it, and zero removes it. Never income, and never
+     * part of a return.
+     */
+    public static function setHoldingOpening(Investment|Loan $holding, int $amount, CarbonInterface $date): ?Entry
+    {
+        if ($amount < 0) {
+            throw new InvalidArgumentException('Type the starting amount above zero.');
+        }
+
+        return DB::transaction(function () use ($holding, $amount, $date) {
+            $column = $holding instanceof Investment ? 'investment_id' : 'loan_id';
+            $existing = Entry::query()->where('kind', EntryKind::Opening)->where($column, $holding->id)->first();
+            $signed = $holding instanceof Loan ? $holding->direction->sign() * $amount : $amount;
+
+            if ($amount === 0) {
+                $existing?->delete();
+                $result = null;
+            } elseif ($existing) {
+                $existing->update(['date' => $date->toDateString()]);
+                $existing->postings()->update(['amount' => $signed]);
+                $result = $existing->refresh();
+            } else {
+                $result = Entry::create(['kind' => EntryKind::Opening, 'date' => $date->toDateString(), $column => $holding->id]);
+                $result->postings()->create([
+                    'envelope_id' => $holding->envelope_id,
+                    'bucket' => $holding instanceof Investment ? Bucket::Assets : Bucket::Loans,
+                    'currency' => $holding->currency,
+                    'amount' => $signed,
+                ]);
+            }
+
+            if ($holding instanceof Investment) {
+                static::restate($holding);
+            }
+
+            return $result;
+        });
+    }
+
+    /** The opening entry of an investment or a loan. */
+    public static function holdingOpening(Investment|Loan $holding): ?Entry
+    {
+        return Entry::query()
+            ->where('kind', EntryKind::Opening)
+            ->where($holding instanceof Investment ? 'investment_id' : 'loan_id', $holding->id)
+            ->with('postings')
+            ->first();
+    }
+
+    /**
+     * Delete an investment or a loan with no transactions linked to it. Its
+     * opening and valuations go with it, and with them any ma'aser set
+     * aside for those valuations.
+     */
+    public static function deleteHolding(Investment|Loan $holding): void
+    {
+        $column = $holding instanceof Investment ? 'investment_id' : 'loan_id';
+
+        DB::transaction(function () use ($holding, $column) {
+            $linked = Entry::query()->where($column, $holding->id)
+                ->whereIn('kind', [EntryKind::Transaction, EntryKind::Correction])
+                ->lockForUpdate()
+                ->exists();
+            if ($linked) {
+                throw new InvalidArgumentException('Transactions are linked to it. Unlink them first; one with money through it stays.');
+            }
+
+            // Valuations first: deleting one restates the rest.
+            Entry::query()->where($column, $holding->id)->orderByDesc('date')->get()->each->delete();
+            $holding->delete();
+        });
+    }
+
+    /**
+     * The account side of a transaction that can be linked, or why not.
+     */
+    private static function linkableAmount(Entry $entry, Currency $currency): int
+    {
+        if (! $entry->kind->isPlacedLikeATransaction()) {
+            throw new InvalidArgumentException('Only a bank, card or cash transaction is linked.');
+        }
+        if ($entry->combined_id !== null) {
+            throw new InvalidArgumentException('This transaction is inside a combined line or a transfer. Take it out first.');
+        }
+
+        $side = $entry->accountPostings()->first()
+            ?? throw new InvalidArgumentException('This transaction has no account side.');
+        if ($side->currency !== $currency) {
+            throw new InvalidArgumentException("This transaction is in {$side->currency->value}, and that is kept in {$currency->value}. Pick a transaction in {$currency->value}.");
+        }
+        if ($side->amount === 0) {
+            throw new InvalidArgumentException('This transaction is for nothing. Pick another.');
+        }
+
+        return $side->amount;
+    }
+
+    /**
+     * Write a linked transaction's Assets or Loans posting again from its
+     * account side: capital moves the investment's value the opposite way
+     * to the money, and a loan's principal (the amount less any interest)
+     * moves its balance the opposite way.
+     */
+    private static function writeHoldingSide(Entry $entry): void
+    {
+        $entry->postings()->where('bucket', '!=', Bucket::Cash)->delete();
+        $side = $entry->accountPostings()->first();
+        if (! $side) {
+            return;
+        }
+
+        if ($entry->investment_id !== null && $entry->investment_role?->isCapital()) {
+            $investment = Investment::findOrFail($entry->investment_id);
+            $entry->postings()->create([
+                'envelope_id' => $investment->envelope_id,
+                'bucket' => Bucket::Assets,
+                'currency' => $side->currency,
+                'amount' => -$side->amount,
+                'description' => $entry->investment_role->getLabel(),
+            ]);
+        }
+
+        if ($entry->loan_id !== null) {
+            $loan = Loan::findOrFail($entry->loan_id);
+            $sign = $side->amount < 0 ? -1 : 1;
+            $interest = min((int) $entry->loan_interest, abs($side->amount));
+            $principal = $side->amount - $sign * $interest;
+            if ($principal !== 0) {
+                $entry->postings()->create([
+                    'envelope_id' => $loan->envelope_id,
+                    'bucket' => Bucket::Loans,
+                    'currency' => $side->currency,
+                    'amount' => -$principal,
+                    'description' => static::isLoanPayment($loan, $side->amount) ? 'Payment' : ($loan->direction === LoanDirection::Given ? 'Lent' : 'Borrowed'),
+                ]);
+            }
+        }
     }
 
     /** @param  list<array{envelope_id: int, amount: int, category_id?: int|null, description?: string|null, tags?: list<int>}>  $splits */

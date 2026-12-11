@@ -14,6 +14,12 @@ namespace App\Enums;
  * A move and an exchange touch envelopes only, never an account: a move is
  * two envelope postings in one currency, an exchange four in two. Neither
  * changes a real balance, and neither is ever income.
+ *
+ * A revaluation is an investment's dated value, entered by hand. Its one
+ * posting is the change in the envelope's Assets since the value before,
+ * worked out again whenever anything about the investment changes
+ * (Ledger::restate). With an income category it is virtual income or
+ * loss, and counts toward ma'aser like any other income.
  */
 enum EntryKind: string
 {
@@ -24,6 +30,7 @@ enum EntryKind: string
     case Correction = 'correction';
     case Move = 'move';
     case Exchange = 'exchange';
+    case Revaluation = 'revaluation';
 
     public function getLabel(): string
     {
@@ -35,6 +42,7 @@ enum EntryKind: string
             self::Correction => 'Correction',
             self::Move => 'Envelope move',
             self::Exchange => 'Currency exchange',
+            self::Revaluation => 'Valuation',
         };
     }
 

@@ -16,8 +16,9 @@ use Livewire\Attributes\On;
 use Livewire\Volt\Component;
 
 /*
- * One envelope: its Cash in each currency, its details and opening balances,
- * and the latest entries that moved it. The full history with running
+ * One envelope: its Cash in each currency, its Assets and Loans when it has
+ * any (with what its investments promise and what that leaves available),
+ * its details and opening balances, and the latest entries that moved it. The full history with running
  * balances and filters is the history part's.
  */
 new class extends Component {
@@ -117,6 +118,20 @@ new class extends Component {
             return;
         }
 
+        // Deleting would take its rules with it unseen, and leave
+        // investments and loans with no envelope: say so instead.
+        $rules = \App\Models\Rule::query()->where('envelope_id', $this->envelope->id)->count();
+        if ($rules > 0) {
+            $this->addError('delete', ($rules === 1 ? 'A rule places' : "{$rules} rules place").' new transactions into this envelope. Point '.($rules === 1 ? 'it' : 'them').' at another envelope or remove '.($rules === 1 ? 'it' : 'them').' on Rules first.');
+
+            return;
+        }
+        if (\App\Models\Investment::query()->where('envelope_id', $this->envelope->id)->exists() || \App\Models\Loan::query()->where('envelope_id', $this->envelope->id)->exists()) {
+            $this->addError('delete', 'Investments or loans belong to this envelope. Move them to another envelope on their own pages first.');
+
+            return;
+        }
+
         DB::transaction(function () {
             foreach (Currency::cases() as $currency) {
                 Ledger::setOpening($this->envelope, $currency, 0, now());
@@ -135,7 +150,14 @@ new class extends Component {
 
     public function with(): array
     {
+        $holdings = Balances::envelopeHoldings()[$this->envelope->id] ?? [];
+
         return [
+            'assets' => $holdings['assets'] ?? [],
+            'loans' => $holdings['loans'] ?? [],
+            'promised' => \App\Support\Investments::promised()[$this->envelope->id] ?? [],
+            'investments' => \App\Models\Investment::query()->where('envelope_id', $this->envelope->id)->orderBy('name')->get(),
+            'loanList' => \App\Models\Loan::query()->where('envelope_id', $this->envelope->id)->orderBy('name')->get(),
             'cash' => collect(Currency::cases())->mapWithKeys(fn (Currency $c) => [$c->value => Balances::envelope($this->envelope->id, $c)]),
             'postings' => Posting::query()
                 ->where('envelope_id', $this->envelope->id)
@@ -167,9 +189,39 @@ new class extends Component {
             <div class="rounded-md border border-rule bg-surface px-4 py-3">
                 <p class="text-xs font-medium text-slate">Cash {{ $code }}</p>
                 <p class="mt-1"><x-money :cents="$amount" class="text-heading!" /></p>
+                @if (($promised[$code] ?? 0) > 0)
+                    <p class="mt-1 text-xs text-slate">Promised <x-money :cents="$promised[$code]" :tone="false" /> · available <x-money :cents="$amount - $promised[$code]" class="text-ink" /></p>
+                @endif
             </div>
         @endforeach
     </section>
+
+    @if ($assets !== [] || $loans !== [] || $investments->isNotEmpty() || $loanList->isNotEmpty())
+        <section aria-label="Assets and loans" class="grid gap-3 sm:grid-cols-2">
+            <div class="rounded-md border border-rule bg-surface px-4 py-3">
+                <p class="text-xs font-medium text-slate">Assets</p>
+                @forelse ($assets as $code => $amount)
+                    <p class="mt-1"><x-money :cents="$amount" :currency="$code" class="text-heading!" /></p>
+                @empty
+                    <p class="mt-1"><x-money :cents="null" class="text-heading!" /></p>
+                @endforelse
+                @foreach ($investments as $investment)
+                    <p class="mt-1 text-xs text-slate"><a href="{{ route('investments.show', $investment) }}" class="underline underline-offset-2 hover:text-ink" wire:navigate>{{ $investment->name }}</a></p>
+                @endforeach
+            </div>
+            <div class="rounded-md border border-rule bg-surface px-4 py-3">
+                <p class="text-xs font-medium text-slate">Loans</p>
+                @forelse ($loans as $code => $amount)
+                    <p class="mt-1"><span class="mr-1 text-xs text-slate">{{ $amount > 0 ? 'lent' : 'owed' }}</span><x-money :cents="abs($amount)" :currency="$code" :tone="false" class="text-heading!" /></p>
+                @empty
+                    <p class="mt-1"><x-money :cents="null" class="text-heading!" /></p>
+                @endforelse
+                @foreach ($loanList as $loan)
+                    <p class="mt-1 text-xs text-slate"><a href="{{ route('loans.show', $loan) }}" class="underline underline-offset-2 hover:text-ink" wire:navigate>{{ $loan->name }}</a></p>
+                @endforeach
+            </div>
+        </section>
+    @endif
 
     <section aria-labelledby="entries-heading">
         <h2 id="entries-heading" class="mb-2.5">Latest entries <span class="ml-1 text-sm font-normal text-slate-soft">{{ $postings->count() }}</span></h2>

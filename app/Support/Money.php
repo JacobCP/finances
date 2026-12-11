@@ -10,11 +10,20 @@ class Money
 {
     /**
      * "1,234.56", "-84.20", "+84.2", "84" into cents. Null when it is not an
-     * amount, or has more than two decimals.
+     * amount, or has more than two decimals. A comma before the last one or
+     * two digits is a decimal comma, as some banks write it: "84,20" and
+     * "1.234,56" are 84.20 and 1,234.56. A comma before three digits is a
+     * thousands comma: "1,234" is 1,234.00.
      */
     public static function parse(?string $text): ?int
     {
-        $text = str_replace([',', ' ', '−', '$'], ['', '', '-', ''], trim((string) $text));
+        $text = str_replace([' ', "\u{00A0}", '−', '$'], ['', '', '-', ''], trim((string) $text));
+
+        if (preg_match('/^[+-]?[\d.]*,\d{1,2}$/', $text)) {
+            $text = str_replace(['.', ','], ['', '.'], $text);
+        }
+
+        $text = str_replace(',', '', $text);
 
         if (! preg_match('/^([+-]?)(\d{1,12})(?:\.(\d{1,2}))?$/', $text, $m)) {
             return null;
