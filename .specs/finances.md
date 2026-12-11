@@ -299,6 +299,29 @@ Done:
   postings described `Ledger::MOVE`). A CAD to USD transfer between
   accounts is still two transactions, each placed; no "real exchange"
   match was built.
+- **Part 4 of the order, ma'aser (December 2026):** `/maaser` (nav count:
+  incomes with something still to take) and `/maaser/{entry}` for one
+  income. `App\Support\Maaser` computes; an income is an entry with
+  `Posting::income()` postings. Due = rate × (income − deduction), rounded
+  half up to the cent; the rate is the entry's own (`entries.maaser_rate`),
+  else the category's, else its parent's, else 10% (`DEFAULT_RATE`), in
+  basis points; 0 means it does not count. `entries.maaser_amount` is a
+  custom amount replacing the figure; `maaser_deduction` (cents taken off)
+  needs `maaser_deduction_reason`. Parts at different rates each take their
+  own, the deduction spread in proportion. Rates by category and which
+  envelopes hold ma'aser (`envelopes.is_maaser`) are set on `/maaser`.
+  Setting aside is a move (`Ledger::setAsideMaaser`) tied by
+  `entries.maaser_for_id`; taken = what those moves put in; covering a
+  payment out of a ma'aser envelope is a move tied by `covers_id`
+  (`Ledger::coverMaaser`, "25%" or an amount). Both go with the entry they
+  point at; combining relinks them to the line, taking a line apart to its
+  first original. A new income on the transaction page sets aside the full
+  due into the picked ma'aser envelope unless lowered; on an existing one
+  blank sets nothing, so a resave never takes what Jacob left. Income that
+  arrives by rule, Review or a combined line is set aside from `/maaser`
+  (one income, or Set aside all). Due is never below zero. Investments'
+  ma'aser (earnings, due, taken) is part 5's, reading `Maaser::figure` and
+  `taken` for the investment's income entries.
 
 The look (AGENTS.md's design direction) is set before step 6's screens are
 built, and checked on each screen after.

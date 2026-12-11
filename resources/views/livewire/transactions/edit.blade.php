@@ -9,6 +9,8 @@ use App\Models\Entry;
 use App\Models\Envelope;
 use App\Models\Tag;
 use App\Support\Ledger;
+use App\Support\Maaser;
+use App\Models\Posting;
 use App\Support\Money;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
@@ -24,6 +26,12 @@ use Livewire\WithFileUploads;
  *
  * Amounts are typed positive with a direction; a negative split goes the
  * other way (a refund inside a purchase).
+ *
+ * Ma'aser: when a split is income, saving sets the ma'aser aside into the
+ * ma'aser envelope picked, at the full amount due on a new transaction
+ * unless lowered (blank on an existing one, so a resave never takes what
+ * Jacob chose to leave). When a split pays out of a ma'aser envelope, part
+ * of it can be covered from another envelope: "25%" or an amount.
  */
 new class extends Component {
     use WithFileUploads;
@@ -49,9 +57,19 @@ new class extends Component {
 
     public ?string $saved = null;
 
+    public $maaser_into = null;
+
+    public string $maaser_set_aside = '';
+
+    public string $cover = '';
+
+    public $cover_from = null;
+
     public function mount(?Entry $entry = null): void
     {
         $this->date = now(config('finances.timezone'))->toDateString();
+        $this->maaser_into = Maaser::lastEnvelope();
+        $this->cover_from = Maaser::lastCoverEnvelope();
 
         if ($entry?->exists && $entry->kind === EntryKind::Combined) {
             $this->redirectRoute('combined.show', $entry, navigate: true);
@@ -159,6 +177,10 @@ new class extends Component {
             'splits.*.description' => ['nullable', 'string', 'max:200'],
             'splits.*.tags' => ['array'],
             'splits.*.tags.*' => ['integer', 'exists:tags,id'],
+            'maaser_into' => ['nullable', 'exists:envelopes,id'],
+            'maaser_set_aside' => ['nullable', 'string', $amount],
+            'cover' => ['nullable', 'string', 'max:20'],
+            'cover_from' => ['nullable', 'exists:envelopes,id'],
             'upload' => ['nullable', 'file', 'max:12288', 'mimes:pdf,jpg,jpeg,png,webp,heic,gif,txt,csv,xlsx,xls,docx,doc,ofx,qfx,zip'],
         ];
     }
@@ -178,6 +200,9 @@ new class extends Component {
             'splits.*.category_id.exists' => 'That category is gone. Pick another.',
             'splits.*.description.max' => 'Keep the description to 200 characters.',
             'splits.*.tags.*' => 'That tag is gone. Reload the page.',
+            'maaser_into.exists' => "That envelope is gone. Pick another ma'aser envelope.",
+            'cover.max' => 'Type a percent such as 25% or an amount such as 40.00.',
+            'cover_from.exists' => 'That envelope is gone. Pick another.',
             'upload.max' => 'That file is over 12 MB. Link a smaller copy.',
             'upload.mimes' => 'Link a PDF, a picture, or an office or bank file.',
             'upload.file' => 'That did not arrive as a file. Try again.',
@@ -242,6 +267,30 @@ new class extends Component {
             $splits = [];
         }
 
+        $form = $this->maaserForm();
+        $setAside = trim($this->maaser_set_aside) === '' ? null : abs(Money::parse($this->maaser_set_aside));
+        if ($form['income'] && ($setAside ?? ($this->entry ? 0 : 1)) > 0
+            && Envelope::query()->where('is_maaser', true)->exists()
+            && ! Envelope::query()->whereKey($this->maaser_into)->where('is_maaser', true)->exists()) {
+            $this->addError('maaser_into', "Pick the ma'aser envelope to set it aside into, or type 0 to set nothing aside now.");
+
+            return;
+        }
+        $cover = null;
+        if (trim($this->cover) !== '' && $form['paid'] > 0) {
+            $cover = Maaser::coverAmount($this->cover, $form['paid']);
+            if ($cover === null) {
+                $this->addError('cover', 'Type a percent such as 25% or an amount up to '.Money::format($form['paid']).'.');
+
+                return;
+            }
+            if (empty($this->cover_from) || (int) $this->cover_from === $form['paidFrom']) {
+                $this->addError('cover_from', "Pick the envelope that covers it, other than the ma'aser envelope.");
+
+                return;
+            }
+        }
+
         $account = Account::findOrFail($this->account_id);
         $date = Carbon::parse($this->date);
         $payee = trim($this->payee) ?: null;
@@ -257,7 +306,7 @@ new class extends Component {
 
                 return;
             }
-            $this->saved = 'Saved.';
+            $this->saved = 'Saved.'.$this->afterSave($this->entry->fresh(), $setAside, $cover);
             $this->dispatch('ledger-changed');
             $this->mountFresh();
 
@@ -265,14 +314,113 @@ new class extends Component {
         }
 
         $entry = Ledger::recordTransaction($account, $date, $payee, $total, array_values($splits), $notes);
+        $note = $this->afterSave($entry, $setAside, $cover);
+        if ($note !== '') {
+            session()->flash('maaser', trim($note));
+        }
         $this->redirectRoute('transactions.show', $entry, navigate: true);
+    }
+
+    /**
+     * Set ma'aser aside and cover a payment out of a ma'aser envelope, as
+     * the form asked, once the transaction is saved. Returns what it did.
+     */
+    private function afterSave(Entry $entry, ?int $setAside, ?int $cover): string
+    {
+        $note = '';
+
+        if (Maaser::isIncome($entry)) {
+            $left = Maaser::figure($entry)['due'] - Maaser::taken($entry);
+            $amount = $setAside ?? ($this->entry ? 0 : max(0, $left));
+            $into = Envelope::query()->whereKey($this->maaser_into)->first();
+            $from = Envelope::query()->whereKey(Maaser::sourceOf($entry))->first();
+            if ($amount > 0 && $into && $from && ! $from->is($into)) {
+                Ledger::setAsideMaaser($entry, $from, $into, $amount, $entry->date);
+                $note .= ' Set aside '.Money::format($amount).' ma\'aser into '.$into->name.'.';
+            }
+        }
+
+        if ($cover !== null) {
+            $paidFrom = $this->paidFromMaaser($entry);
+            $from = Envelope::query()->whereKey($this->cover_from)->first();
+            if ($paidFrom && $from && ! $from->is($paidFrom)) {
+                Ledger::coverMaaser($entry, $from, $paidFrom, $cover, $entry->date);
+                $note .= ' Covered '.Money::format($cover).' from '.$from->name.'.';
+            }
+        }
+
+        return $note;
+    }
+
+    /** The ma'aser envelope a saved payment took the most out of. */
+    private function paidFromMaaser(Entry $entry): ?Envelope
+    {
+        $id = $entry->envelopePostings()
+            ->where('amount', '<', 0)
+            ->whereIn('envelope_id', Envelope::query()->where('is_maaser', true)->select('id'))
+            ->selectRaw('envelope_id, sum(amount) as total')
+            ->groupBy('envelope_id')
+            ->orderBy('total')
+            ->value('envelope_id');
+
+        return $id ? Envelope::find($id) : null;
+    }
+
+    /**
+     * The ma'aser side of the form as it stands, before saving: the income
+     * parts (unsaved postings with their category), what is paid out of
+     * ma'aser envelopes, and from which.
+     *
+     * @return array{income: bool, postings: \Illuminate\Support\Collection<int, Posting>, paid: int, paidFrom: int|null}
+     */
+    private function maaserForm(): array
+    {
+        $sign = $this->direction === 'in' ? 1 : -1;
+        $total = abs(Money::parse($this->amount) ?? 0);
+        $placed = 0;
+        foreach ($this->splits as $split) {
+            if (! empty($split['envelope_id'])) {
+                $placed += Money::parse($split['amount']) ?? 0;
+            }
+        }
+
+        $categories = Category::query()->with('parent')->get()->keyBy('id');
+        $maaserEnvelopes = Envelope::query()->where('is_maaser', true)->pluck('id')->all();
+        $postings = collect();
+        $paid = [];
+
+        if ($this->entry?->combined_id === null) {
+            foreach ($this->splits as $split) {
+                if (empty($split['envelope_id'])) {
+                    continue;
+                }
+                $part = $sign * (trim((string) $split['amount']) === '' ? $total - $placed : (Money::parse($split['amount']) ?? 0));
+                $category = $categories[(int) $split['category_id']] ?? null;
+                if ($category?->kind === CategoryKind::Income) {
+                    $posting = new Posting(['amount' => $part]);
+                    $posting->setRelation('category', $category);
+                    $postings->push($posting);
+                }
+                if ($part < 0 && in_array((int) $split['envelope_id'], $maaserEnvelopes, true)) {
+                    $paid[(int) $split['envelope_id']] = ($paid[(int) $split['envelope_id']] ?? 0) - $part;
+                }
+            }
+        }
+        arsort($paid);
+
+        return [
+            'income' => $postings->isNotEmpty(),
+            'postings' => $postings,
+            'paid' => (int) array_sum($paid),
+            'paidFrom' => array_key_first($paid),
+        ];
     }
 
     private function mountFresh(): void
     {
         $entry = $this->entry->fresh();
         $saved = $this->saved;
-        $this->reset('splits');
+        $this->reset('splits', 'maaser_set_aside', 'cover');
         $this->mount($entry);
         $this->saved = $saved;
     }
@@ -365,7 +513,20 @@ new class extends Component {
 
         $categories = Category::query()->whereNull('parent_id')->with('children')->orderBy('name')->get();
 
+        $form = $this->maaserForm();
+        $maaser = null;
+        if ($form['income']) {
+            $figure = Maaser::figure($this->entry ?? new Entry, $form['postings']);
+            $taken = $this->entry ? Maaser::taken($this->entry) : 0;
+            $maaser = $figure + ['taken' => $taken, 'left' => $figure['due'] - $taken];
+        }
+
         return [
+            'maaser' => $maaser,
+            'coverable' => $form['paid'],
+            'maaserEnvelopes' => Envelope::query()->where('is_maaser', true)->orderBy('name')->get(),
+            'setAsides' => $this->entry ? $this->entry->setAsides()->with('postings.envelope')->orderBy('date')->get() : collect(),
+            'covers' => $this->entry ? $this->entry->covers()->with('postings.envelope')->orderBy('date')->get() : collect(),
             'accounts' => Account::query()->with('entity')->orderBy('name')->get(),
             'envelopes' => Envelope::query()->orderBy('name')->get(),
             'categories' => $categories->groupBy(fn (Category $c) => $c->kind->value),
@@ -465,7 +626,7 @@ new class extends Component {
                                 @endforeach
                             </flux:select>
                             <flux:input wire:model.live.debounce.400ms="splits.{{ $i }}.amount" label="Amount" placeholder="{{ count($splits) === 1 ? 'All' : 'The rest' }}" inputmode="decimal" autocomplete="off" class:input="font-mono" />
-                            <flux:select wire:model="splits.{{ $i }}.category_id" label="Category">
+                            <flux:select wire:model.live="splits.{{ $i }}.category_id" label="Category">
                                 <option value="">None</option>
                                 @foreach (['expense' => 'Expense', 'income' => 'Income'] as $kind => $label)
                                     @if (isset($categories[$kind]))
@@ -507,6 +668,14 @@ new class extends Component {
             </section>
             @endif
 
+            @if ($maaser || $setAsides->isNotEmpty())
+                @include('partials.maaser-income')
+            @endif
+
+            @if ($coverable > 0 || $covers->isNotEmpty())
+                @include('partials.maaser-cover')
+            @endif
+
             <section aria-labelledby="notes-heading">
                 <h2 id="notes-heading" class="mb-2.5">Notes</h2>
                 <flux:textarea wire:model="notes" rows="3" aria-label="Notes" placeholder="Anything worth remembering about this one" />
@@ -516,6 +685,8 @@ new class extends Component {
                 <flux:button variant="primary" type="submit">{{ $entry ? 'Save' : 'Record transaction' }}</flux:button>
                 @if ($saved)
                     <span class="text-sm text-ok" role="status">✓ {{ $saved }}</span>
+                @elseif (session('maaser'))
+                    <span class="text-sm text-ok" role="status">✓ {{ session('maaser') }}</span>
                 @endif
                 @if ($entry)
                     <flux:button variant="ghost" class="ml-auto" wire:click="delete" wire:confirm="Delete this transaction?">Delete transaction</flux:button>

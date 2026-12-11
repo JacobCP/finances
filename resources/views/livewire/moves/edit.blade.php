@@ -189,6 +189,11 @@ new class extends Component {
     <header>
         <p class="text-xs text-slate"><a href="{{ route('envelopes') }}" class="hover:text-ink" wire:navigate>Envelopes</a>{{ $entry ? ' · Envelope move' : '' }}</p>
         <h1 class="mt-1">{{ $entry ? ($entry->payee ?? 'Envelope move') : 'Move between envelopes' }}</h1>
+        @if ($entry?->maaser_for_id)
+            <p class="mt-1 text-sm text-slate">Ma'aser set aside for <a href="{{ route('maaser.show', $entry->maaser_for_id) }}" class="underline underline-offset-2 hover:text-ink" wire:navigate>{{ $entry->maaserFor?->payee ?? 'an income' }}</a>. It counts as taken; deleting it leaves that much still to take.</p>
+        @elseif ($entry?->covers_id)
+            <p class="mt-1 text-sm text-slate">Covers part of <a href="{{ $entry->covered?->url() }}" class="underline underline-offset-2 hover:text-ink" wire:navigate>{{ $entry->covered?->payee ?? 'a payment' }}</a> out of ma'aser.</p>
+        @endif
     </header>
 
     @if ($envelopes->count() < 2)

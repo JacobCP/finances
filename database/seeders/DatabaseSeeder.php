@@ -53,7 +53,7 @@ class DatabaseSeeder extends Seeder
             'Business Operating' => [18_930_12, null],
             'Charity Funds' => [7_640_00, null],
         ])->map(function (array $cash, string $name) use ($start) {
-            $envelope = Envelope::create(['name' => $name, 'standing' => Standing::Confirmed]);
+            $envelope = Envelope::create(['name' => $name, 'standing' => Standing::Confirmed, 'is_maaser' => $name === "Ma'aser"]);
             Ledger::setOpening($envelope, Currency::CAD, $cash[0] ?? 0, $start);
             Ledger::setOpening($envelope, Currency::USD, $cash[1] ?? 0, $start);
 
@@ -87,7 +87,8 @@ class DatabaseSeeder extends Seeder
         $food = Category::create(['name' => 'Food', 'kind' => CategoryKind::Expense]);
         $groceries = Category::create(['name' => 'Groceries', 'kind' => CategoryKind::Expense, 'parent_id' => $food->id]);
         Category::create(['name' => 'Household', 'kind' => CategoryKind::Expense]);
-        Category::create(['name' => 'Salary', 'kind' => CategoryKind::Income]);
+        $salary = Category::create(['name' => 'Salary', 'kind' => CategoryKind::Income]);
+        $gains = Category::create(['name' => 'Investment gains', 'kind' => CategoryKind::Income, 'maaser_rate' => 2000]);
         $pesach = Tag::create(['name' => 'Pesach']);
         Tag::create(['name' => 'Simcha']);
 
@@ -100,6 +101,16 @@ class DatabaseSeeder extends Seeder
             ['envelope_id' => $envelopes['Presents']->id, 'amount' => -52_15, 'description' => 'Gift for the Levys'],
         ]);
         Rule::create(['match' => 'KROGER', 'envelope_id' => $month, 'category_id' => $groceries->id, 'payee' => 'Kroger', 'direction' => 'out']);
+
+        // Income with its ma'aser: the salary's set aside in full, the gain
+        // not yet, so the Ma'aser page has something still to take.
+        $pay = Ledger::recordTransaction($chequing, $start->copy()->addDays(4), 'Retalon', 3_200_00, [
+            ['envelope_id' => $month, 'amount' => 3_200_00, 'category_id' => $salary->id],
+        ]);
+        Ledger::setAsideMaaser($pay, $envelopes['Month Money'], $envelopes["Ma'aser"], 320_00, $pay->date);
+        Ledger::recordTransaction($chase, $start->copy()->addDays(6), 'Debenture profit', 850_00, [
+            ['envelope_id' => $envelopes['Nonna Money']->id, 'amount' => 850_00, 'category_id' => $gains->id],
+        ]);
 
         Ledger::recordTransaction($chase, $start->copy()->addDays(7), 'Amazon', -46_18);
         Ledger::recordTransaction($chase, $start->copy()->addDays(8), 'Target', -110_00);

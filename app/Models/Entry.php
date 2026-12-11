@@ -20,7 +20,10 @@ class Entry extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['kind', 'date', 'payee', 'notes', 'external_id', 'file_import_id', 'combined_id', 'rate'];
+    protected $fillable = [
+        'kind', 'date', 'payee', 'notes', 'external_id', 'file_import_id', 'combined_id', 'rate',
+        'maaser_rate', 'maaser_amount', 'maaser_deduction', 'maaser_deduction_reason', 'maaser_for_id', 'covers_id',
+    ];
 
     protected function casts(): array
     {
@@ -28,6 +31,9 @@ class Entry extends Model
             'kind' => EntryKind::class,
             'date' => 'date',
             'rate' => 'decimal:6',
+            'maaser_rate' => 'integer',
+            'maaser_amount' => 'integer',
+            'maaser_deduction' => 'integer',
         ];
     }
 
@@ -104,6 +110,39 @@ class Entry extends Model
     public function combinedLine(): BelongsTo
     {
         return $this->belongsTo(Entry::class, 'combined_id');
+    }
+
+    /**
+     * The moves that set ma'aser aside for this income (App\Support\Maaser).
+     *
+     * @return HasMany<Entry, $this>
+     */
+    public function setAsides(): HasMany
+    {
+        return $this->hasMany(Entry::class, 'maaser_for_id');
+    }
+
+    /** @return BelongsTo<Entry, $this> */
+    public function maaserFor(): BelongsTo
+    {
+        return $this->belongsTo(Entry::class, 'maaser_for_id');
+    }
+
+    /**
+     * The moves that cover part of this payment out of a ma'aser envelope
+     * from another envelope.
+     *
+     * @return HasMany<Entry, $this>
+     */
+    public function covers(): HasMany
+    {
+        return $this->hasMany(Entry::class, 'covers_id');
+    }
+
+    /** @return BelongsTo<Entry, $this> */
+    public function covered(): BelongsTo
+    {
+        return $this->belongsTo(Entry::class, 'covers_id');
     }
 
     /** @return BelongsTo<FileImport, $this> */
