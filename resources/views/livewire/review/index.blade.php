@@ -114,8 +114,8 @@ new #[Title('Review · Finances')] class extends Component {
 
         try {
             $line = Ledger::combine($entries);
-        } catch (InvalidArgumentException) {
-            $this->addError('combine', 'Combine transactions in one currency only. Untick the others.');
+        } catch (InvalidArgumentException $error) {
+            $this->addError('combine', $error->getMessage());
 
             return;
         }

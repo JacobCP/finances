@@ -188,7 +188,7 @@ class Ledger
 
         $currencies = $originals->map(fn (Entry $e) => static::currencyOf($e))->unique();
         if ($currencies->count() !== 1) {
-            throw new InvalidArgumentException('A combined line keeps one currency.');
+            throw new InvalidArgumentException('Combine transactions in one currency only. Untick the others.');
         }
 
         return DB::transaction(function () use ($originals, $payee) {
@@ -1310,6 +1310,12 @@ class Ledger
                 ->exists();
             if ($linked) {
                 throw new InvalidArgumentException('Transactions are linked to it. Unlink them first; one with money through it stays.');
+            }
+
+            // A sold investment would place its Sold valuation again as each
+            // entry goes (restate), so it stops being sold first.
+            if ($holding instanceof Investment && $holding->sold_on !== null) {
+                $holding->update(['sold_on' => null]);
             }
 
             // Valuations first: deleting one restates the rest.
