@@ -2,39 +2,111 @@
 
 namespace Database\Seeders;
 
-use App\Models\Message;
+use App\Enums\AccountKind;
+use App\Enums\CategoryKind;
+use App\Enums\Currency;
+use App\Enums\EntityKind;
+use App\Enums\Standing;
+use App\Models\Account;
+use App\Models\Category;
+use App\Models\Entity;
+use App\Models\Envelope;
+use App\Models\Tag;
 use App\Models\User;
+use App\Support\Balances;
+use App\Support\Ledger;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Carbon;
 
 class DatabaseSeeder extends Seeder
 {
     /**
-     * One account you can log in with straight away, and enough rows to see
-     * what a populated screen looks like. Development only — never run this
-     * against production.
+     * One account you can sign in with, and money shaped like Jacob's: the
+     * envelopes and accounts of the design mockup, sample figures, CAD
+     * balanced and USD with a few purchases still to place. Development
+     * only; never run this against production.
      */
     public function run(): void
     {
-        $user = User::factory()->create([
+        User::factory()->create([
             'name' => 'Test User',
             'email' => 'test@example.com',
             'password' => 'password',
             'is_admin' => true,
         ]);
 
-        Message::factory()->for($user)->create([
-            'recipient' => '+15550101',
-            'body' => 'Your shift starts at 09:00 on Thursday.',
-        ]);
+        $start = Carbon::parse('2026-12-01');
 
-        Message::factory()->for($user)->sent()->create([
-            'recipient' => '+15550102',
-            'body' => 'Thanks — your invoice for August is attached.',
-        ]);
+        $personal = Entity::create(['name' => 'Personal', 'kind' => EntityKind::Personal]);
+        $business = Entity::create(['name' => 'Business', 'kind' => EntityKind::Business]);
+        $charity = Entity::create(['name' => 'Charity', 'kind' => EntityKind::Charity]);
 
-        Message::factory()->for($user)->failed('Unreachable number.')->create([
-            'recipient' => '+15550103',
-            'body' => 'Reminder: the depot closes at 17:00 today.',
+        $envelopes = collect([
+            'Month Money' => [4_812_40 + 84_20 + 212_15, 1_206_75],
+            'Long Term Savings' => [38_450_00, 12_300_00],
+            "Ma'aser" => [2_184_60, 640_00],
+            'Nonna Money' => [6_200_00, 21_480_55],
+            'Set Aside: Car' => [3_500_00, null],
+            'Presents' => [-120_35, null],
+            'Business Operating' => [18_930_12, null],
+            'Charity Funds' => [7_640_00, null],
+        ])->map(function (array $cash, string $name) use ($start) {
+            $envelope = Envelope::create(['name' => $name, 'standing' => Standing::Confirmed]);
+            Ledger::setOpening($envelope, Currency::CAD, $cash[0] ?? 0, $start);
+            Ledger::setOpening($envelope, Currency::USD, $cash[1] ?? 0, $start);
+
+            return $envelope;
+        });
+
+        $account = function (Entity $entity, string $name, AccountKind $kind, Currency $currency, int $opening, ?string $usual = null) use ($start, $envelopes) {
+            $account = Account::create([
+                'entity_id' => $entity->id,
+                'name' => $name,
+                'kind' => $kind,
+                'currency' => $currency,
+                'usual_envelope_id' => $usual ? $envelopes[$usual]->id : null,
+                'standing' => Standing::Confirmed,
+            ]);
+            Ledger::setOpening($account, $currency, $opening, $start);
+
+            return $account;
+        };
+
+        $chequing = $account($personal, 'TD Chequing', AccountKind::Bank, Currency::CAD, 9_184_22 + 84_20 + 212_15, 'Month Money');
+        $account($personal, 'TD Savings', AccountKind::Bank, Currency::CAD, 46_580_03 - 120_35);
+        $account($personal, 'Cash', AccountKind::Cash, Currency::CAD, 512_40);
+        $account($personal, 'TD US Account', AccountKind::Bank, Currency::USD, 11_945_82);
+        $chase = $account($personal, 'Chase Checking', AccountKind::Bank, Currency::USD, 6_412_88 + 1_156_18, 'Month Money');
+        $account($personal, 'Chase Savings', AccountKind::Bank, Currency::USD, 22_000_00 - 1_156_18);
+        $account($personal, 'Cash', AccountKind::Cash, Currency::USD, 340_00);
+        $account($business, 'TD Business', AccountKind::Bank, Currency::CAD, 18_930_12, 'Business Operating');
+        $account($charity, 'Charity Account', AccountKind::Bank, Currency::CAD, 7_640_00, 'Charity Funds');
+
+        $food = Category::create(['name' => 'Food', 'kind' => CategoryKind::Expense]);
+        $groceries = Category::create(['name' => 'Groceries', 'kind' => CategoryKind::Expense, 'parent_id' => $food->id]);
+        Category::create(['name' => 'Household', 'kind' => CategoryKind::Expense]);
+        Category::create(['name' => 'Salary', 'kind' => CategoryKind::Income]);
+        $pesach = Tag::create(['name' => 'Pesach']);
+        Tag::create(['name' => 'Simcha']);
+
+        $month = $envelopes['Month Money']->id;
+        Ledger::recordTransaction($chequing, $start->copy()->addDays(3), 'Kroger', -84_20, [
+            ['envelope_id' => $month, 'amount' => -84_20, 'category_id' => $groceries->id, 'tags' => [$pesach->id]],
         ]);
+        Ledger::recordTransaction($chequing, $start->copy()->addDays(5), 'Costco', -212_15, [
+            ['envelope_id' => $month, 'amount' => -160_00, 'category_id' => $groceries->id, 'description' => 'Food'],
+            ['envelope_id' => $envelopes['Presents']->id, 'amount' => -52_15, 'description' => 'Gift for the Levys'],
+        ]);
+        Ledger::recordTransaction($chase, $start->copy()->addDays(7), 'Amazon', -46_18);
+        Ledger::recordTransaction($chase, $start->copy()->addDays(8), 'Target', -110_00);
+
+        // Long Term Savings takes up the slack, so CAD comes out balanced and
+        // USD short by exactly the two purchases still to place.
+        $savings = $envelopes['Long Term Savings'];
+        foreach (Balances::check() as $code => $check) {
+            $unplaced = $code === 'USD' ? -156_18 : 0;
+            $opening = Ledger::opening($savings, Currency::from($code))->postings->first()->amount;
+            Ledger::setOpening($savings, Currency::from($code), $opening + $check['toPlace'] - $unplaced, $start);
+        }
     }
 }

@@ -1,19 +1,26 @@
 <?php
 
+use App\Support\EntryLine;
+use App\Support\Ledger;
+use App\Support\Money;
 use App\Support\Navigation;
 use Livewire\Volt\Component;
 
 /*
  * The command bar: the one loud thing on every screen (.specs/design.md,
  * Components). An entry is typed as a line, `84.20 Kroger Month Money`, and
- * runs on Enter. `/` focuses it from anywhere; resources/js/app.js holds the
- * keys. Reading the line is the accounts part's job: until then it answers
- * that there is nothing to run, and keeps what was typed.
+ * runs on Enter; App\Support\EntryLine reads it. `/` focuses it from
+ * anywhere; resources/js/app.js holds the keys. A line it cannot read is kept,
+ * with what to change; a recorded one is cleared and said back with a link.
  */
 new class extends Component {
     public string $line = '';
 
     public ?string $reply = null;
+
+    public ?string $replyUrl = null;
+
+    public bool $failed = false;
 
     /** @return array<string, list<string>> */
     public function rules(): array
@@ -33,9 +40,38 @@ new class extends Component {
     public function run(): void
     {
         $this->reply = null;
+        $this->replyUrl = null;
+        $this->failed = false;
         $this->validate();
 
-        $this->reply = 'Nothing runs from here yet. Entries start working once accounts and envelopes are in.';
+        $parsed = EntryLine::parse($this->line);
+
+        if (is_string($parsed)) {
+            $this->failed = true;
+            $this->reply = $parsed;
+
+            return;
+        }
+
+        $entry = Ledger::recordTransaction(
+            account: $parsed->account,
+            date: now(config('finances.timezone')),
+            payee: $parsed->payee,
+            amount: $parsed->amount,
+            splits: $parsed->envelope ? [['envelope_id' => $parsed->envelope->id, 'amount' => $parsed->amount]] : [],
+        );
+
+        $what = Money::format(abs($parsed->amount)).' '.$parsed->account->currency->value
+            .($parsed->payee ? ($parsed->amount < 0 ? ' at ' : ' from ').$parsed->payee : '')
+            .($parsed->amount < 0 ? ' out of ' : ' into ').$parsed->account->name;
+
+        $this->reply = $parsed->envelope
+            ? "Recorded {$what}, placed in {$parsed->envelope->name}."
+            : "Recorded {$what}. It waits to be placed in an envelope.";
+        $this->replyUrl = route('transactions.show', $entry);
+        $this->line = '';
+
+        $this->dispatch('ledger-changed');
     }
 
     public function with(): array
@@ -47,7 +83,8 @@ new class extends Component {
 <section aria-label="Command bar">
     <form
         wire:submit="run"
-        x-data="{ empty: {{ $line === '' ? 'true' : 'false' }} }"
+        x-data="{ empty: $wire.line === '' }"
+        x-init="$wire.$watch('line', value => empty = value === '')"
         class="flex items-center gap-2.5 rounded-md border border-signal bg-surface px-3.5 py-3 focus-within:ring-3 focus-within:ring-signal-wash"
     >
         <span class="font-mono text-heading font-medium text-signal" aria-hidden="true">›</span>
@@ -82,7 +119,12 @@ new class extends Component {
     @enderror
 
     @if ($reply)
-        <p class="mt-2 text-sm text-slate" role="status">{{ $reply }}</p>
+        <p @class(['mt-2 text-sm', 'text-alert' => $failed, 'text-slate' => ! $failed]) role="status">
+            {{ $reply }}
+            @if ($replyUrl)
+                <a href="{{ $replyUrl }}" class="ml-1 text-ink underline underline-offset-2 hover:text-signal" wire:navigate>Open it</a>
+            @endif
+        </p>
     @endif
 
     <ul class="mx-0.5 mt-2.5 hidden flex-wrap gap-4 text-xs text-slate desk:flex" aria-label="Keys">

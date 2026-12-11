@@ -1,0 +1,228 @@
+<?php
+
+use App\Enums\Bucket;
+use App\Enums\Currency;
+use App\Enums\EntryKind;
+use App\Enums\Standing;
+use App\Models\Envelope;
+use App\Models\Posting;
+use App\Support\Balances;
+use App\Support\Ledger;
+use App\Support\Money;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Livewire\Attributes\On;
+use Livewire\Volt\Component;
+
+/*
+ * One envelope: its Cash in each currency, its details and opening balances,
+ * and the latest entries that moved it. The full history with running
+ * balances and filters is the history part's.
+ */
+new class extends Component {
+    public Envelope $envelope;
+
+    public string $name = '';
+
+    public string $standing = '';
+
+    public string $opening_cad = '';
+
+    public string $opening_usd = '';
+
+    public string $opening_cad_date = '';
+
+    public string $opening_usd_date = '';
+
+    public ?string $saved = null;
+
+    public function mount(Envelope $envelope): void
+    {
+        $this->envelope = $envelope;
+        $this->name = $envelope->name;
+        $this->standing = $envelope->standing->value;
+
+        $cad = Ledger::opening($envelope, Currency::CAD);
+        $usd = Ledger::opening($envelope, Currency::USD);
+        $this->opening_cad = $cad ? Money::input($cad->postings->first()->amount) : '';
+        $this->opening_usd = $usd ? Money::input($usd->postings->first()->amount) : '';
+        // Each currency's opening keeps its own date.
+        $today = now(config('finances.timezone'))->toDateString();
+        $this->opening_cad_date = $cad?->date->toDateString() ?? $usd?->date->toDateString() ?? $today;
+        $this->opening_usd_date = $usd?->date->toDateString() ?? $cad?->date->toDateString() ?? $today;
+    }
+
+    #[On('ledger-changed')]
+    public function refresh(): void {}
+
+    /** @return array<string, mixed> */
+    public function rules(): array
+    {
+        $amount = function ($attribute, $value, $fail) {
+            if ($value !== '' && $value !== null && Money::parse($value) === null) {
+                $fail('Type the opening balance as an amount, such as 1,250.00 or -80.');
+            }
+        };
+
+        return [
+            'name' => ['required', 'string', 'max:100', Rule::unique('envelopes', 'name')->ignore($this->envelope->id)],
+            'standing' => ['required', Rule::enum(Standing::class)],
+            'opening_cad' => ['nullable', 'string', $amount],
+            'opening_usd' => ['nullable', 'string', $amount],
+            'opening_cad_date' => ['required', 'date'],
+            'opening_usd_date' => ['required', 'date'],
+        ];
+    }
+
+    /** @return array<string, string> */
+    public function messages(): array
+    {
+        return [
+            'name.required' => 'Name the envelope, such as Month Money.',
+            'name.unique' => 'There is already an envelope by that name. Pick another.',
+            'name.max' => 'Keep the name to 100 characters.',
+            'standing.enum' => 'Pick Confirmed or Provisional.',
+            'opening_cad_date.required' => 'Give the date it held that balance.',
+            'opening_cad_date.date' => 'Give the date as a date, such as 2026-12-01.',
+            'opening_usd_date.required' => 'Give the date it held that balance.',
+            'opening_usd_date.date' => 'Give the date as a date, such as 2026-12-01.',
+        ];
+    }
+
+    public function save(): void
+    {
+        $this->validate();
+
+        DB::transaction(function () {
+            $this->envelope->update(['name' => trim($this->name), 'standing' => $this->standing]);
+            Ledger::setOpening($this->envelope, Currency::CAD, Money::parse($this->opening_cad) ?? 0, Carbon::parse($this->opening_cad_date));
+            Ledger::setOpening($this->envelope, Currency::USD, Money::parse($this->opening_usd) ?? 0, Carbon::parse($this->opening_usd_date));
+        });
+
+        $this->saved = 'Saved.';
+        $this->dispatch('ledger-changed');
+    }
+
+    public function delete(): void
+    {
+        $used = $this->envelope->postings()
+            ->whereHas('entry', fn ($entry) => $entry->where('kind', '!=', EntryKind::Opening))
+            ->exists();
+
+        if ($used) {
+            $this->addError('delete', 'Money has moved through this envelope. Move its entries elsewhere first; an envelope with history stays.');
+
+            return;
+        }
+
+        DB::transaction(function () {
+            foreach (Currency::cases() as $currency) {
+                Ledger::setOpening($this->envelope, $currency, 0, now());
+            }
+            \App\Models\Account::query()->where('usual_envelope_id', $this->envelope->id)->update(['usual_envelope_id' => null]);
+            $this->envelope->delete();
+        });
+
+        $this->redirectRoute('envelopes', navigate: true);
+    }
+
+    public function rendering($view): void
+    {
+        $view->title($this->envelope->name.' · Finances');
+    }
+
+    public function with(): array
+    {
+        return [
+            'cash' => collect(Currency::cases())->mapWithKeys(fn (Currency $c) => [$c->value => Balances::envelope($this->envelope->id, $c)]),
+            'postings' => Posting::query()
+                ->where('envelope_id', $this->envelope->id)
+                ->where('bucket', Bucket::Cash)
+                ->join('entries', 'entries.id', '=', 'postings.entry_id')
+                ->orderByDesc('entries.date')->orderByDesc('entries.id')
+                ->select('postings.*')
+                ->with(['entry.postings.account', 'category.parent'])
+                ->limit(100)
+                ->get(),
+        ];
+    }
+}; ?>
+
+<div class="grid gap-8">
+    <header>
+        <p class="text-xs text-slate"><a href="{{ route('envelopes') }}" class="hover:text-ink" wire:navigate>Envelopes</a></p>
+        <h1 class="mt-1">{{ $envelope->name }}</h1>
+    </header>
+
+    <section aria-label="Cash" class="grid grid-cols-2 gap-3">
+        @foreach ($cash as $code => $amount)
+            <div class="rounded-md border border-rule bg-surface px-4 py-3">
+                <p class="text-xs font-medium text-slate">Cash {{ $code }}</p>
+                <p class="mt-1"><x-money :cents="$amount" class="text-heading!" /></p>
+            </div>
+        @endforeach
+    </section>
+
+    <section aria-labelledby="entries-heading">
+        <h2 id="entries-heading" class="mb-2.5">Latest entries <span class="ml-1 text-sm font-normal text-slate-soft">{{ $postings->count() }}</span></h2>
+        @if ($postings->isEmpty())
+            <p class="rounded-md border border-rule bg-surface px-3.5 py-2.5 text-slate">Nothing has moved through this envelope yet. Type an entry ending in its name, such as 84.20 Kroger {{ $envelope->name }}.</p>
+        @else
+            <div class="overflow-hidden rounded-md border border-rule bg-surface">
+                <table class="w-full">
+                    <thead>
+                        <tr class="border-b border-rule text-xs text-slate">
+                            <th scope="col" class="px-3.5 py-2 text-left font-medium">Date</th>
+                            <th scope="col" class="px-3.5 py-2 text-left font-medium">Payee</th>
+                            <th scope="col" class="hidden px-3.5 py-2 text-left font-medium desk:table-cell">Category</th>
+                            <th scope="col" class="px-3.5 py-2 text-right font-medium">Amount</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($postings as $posting)
+                            <tr class="border-b border-rule last:border-b-0 hover:bg-surface-2">
+                                <td class="figure whitespace-nowrap px-3.5 py-2 text-slate">{{ $posting->entry->date->format('M j') }}</td>
+                                <td class="px-3.5 py-2">
+                                    <a href="{{ route('transactions.show', $posting->entry) }}" class="hover:underline" wire:navigate>{{ $posting->entry->kind === \App\Enums\EntryKind::Opening ? 'Opening balance' : ($posting->entry->payee ?? 'No payee') }}</a>
+                                    @if ($posting->description)
+                                        <span class="block text-xs text-slate">{{ $posting->description }}</span>
+                                    @endif
+                                </td>
+                                <td class="hidden px-3.5 py-2 text-slate desk:table-cell">{{ $posting->category?->fullName() ?? '–' }}</td>
+                                <td class="px-3.5 py-2 text-right"><x-money :cents="$posting->amount" :currency="$posting->currency" :tone="false" /></td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @endif
+    </section>
+
+    <section aria-labelledby="details-heading" class="rounded-md border border-rule bg-surface p-4">
+        <h2 id="details-heading" class="mb-4">Details</h2>
+        <form wire:submit="save" class="grid gap-4 sm:grid-cols-2">
+            <flux:input wire:model="name" label="Name" autocomplete="off" />
+            <flux:select wire:model="standing" label="Starting balance is">
+                @foreach (\App\Enums\Standing::cases() as $case)
+                    <option value="{{ $case->value }}">{{ $case->getLabel() }}</option>
+                @endforeach
+            </flux:select>
+            <flux:input wire:model="opening_cad" label="Opening Cash CAD" placeholder="0.00" inputmode="decimal" autocomplete="off" class:input="font-mono" />
+            <flux:input wire:model="opening_cad_date" type="date" label="CAD held on" />
+            <flux:input wire:model="opening_usd" label="Opening Cash USD" placeholder="0.00" inputmode="decimal" autocomplete="off" class:input="font-mono" />
+            <flux:input wire:model="opening_usd_date" type="date" label="USD held on" />
+
+            <div class="flex flex-wrap items-center gap-3 sm:col-span-2">
+                <flux:button variant="primary" type="submit">Save</flux:button>
+                @if ($saved)
+                    <span class="text-sm text-ok" role="status">✓ {{ $saved }}</span>
+                @endif
+                <flux:button variant="ghost" class="ml-auto" wire:click="delete" wire:confirm="Delete {{ $envelope->name }}?">Delete envelope</flux:button>
+            </div>
+            @error('delete')
+                <p class="text-sm text-alert sm:col-span-2" role="alert">{{ $message }}</p>
+            @enderror
+        </form>
+    </section>
+</div>

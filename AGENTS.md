@@ -15,17 +15,17 @@ and `npm run dev` watches changes while you work.
 
     composer check                   # pint, guard, the whole suite — the one that matters
     vendor/bin/pint                  # fix what a failing check --test is complaining about
-    composer shot -- /messages /admin  # build, serve, sign in, screenshot 375 + 1440
+    composer shot -- /envelopes /admin  # build, serve, sign in, screenshot 375 + 1440
     composer shot -- --guest /login  # ...without signing in, for guest-only pages
     php artisan serve                # http://localhost:8000
     npm run dev                      # vite, in a second terminal
     php artisan test                 # the whole suite
-    php artisan test --filter=MessagesTest
+    php artisan test --filter=EnvelopeBalanceTest
     bash scripts/guard.sh            # the AGENTS.md rules a grep can decide
     bash scripts/guard-selftest.sh   # ...and proof those rules can still fail
     php artisan migrate
     php artisan migrate:fresh --seed     # development only
-    php artisan make:volt messages/show
+    php artisan make:volt loans/index
     php artisan make:filament-resource Invoice --generate   # migrate first: it reads the table
     npm run build                    # compile assets by hand, if you ever need to
 
@@ -36,7 +36,7 @@ Pint, the design-system guard and the full test suite in one command. "It should
 work" is not a result; a green `check` is.
 
 **Look at what you built.** After any UI change, run
-`composer shot -- /messages` and read the PNGs it writes to `.shots/`. It
+`composer shot -- /envelopes` and read the PNGs it writes to `.shots/`. It
 rebuilds if a view changed, starts a server on a free port, signs in, and shoots
 at 375 and 1440; `--guest` for pages only a signed-out visitor sees. It fails
 on console errors, failed requests and horizontal overflow at 375px, so a
@@ -115,11 +115,13 @@ bar, weighed against the whole flow, not the latest snag.
     resources/views/livewire/       Volt single-file components (logic + markup)
     resources/views/components/layouts/  the app shell and nav
     resources/css/tokens.css        colour, type, shape — a placeholder at first
-    app/Enums/MessageStatus.php     the state vocabulary, shared with the UI
-    app/Services/Sms.php            Twilio; logs instead of sending when unconfigured
-    app/Providers/AppServiceProvider.php  binds Sms (goes with the domain); escapes email Markdown (stays)
-    app/Jobs/SendMessage.php        the integration call, on the queue where it belongs
-    app/Notifications/MessageFailed.php  the email example: queued, degrades to the log
+    app/Enums/                      stored values = the words the UI shows
+    app/Models/Entry.php, Posting.php  an entry and its two sides (accounts, envelopes)
+    app/Support/Ledger.php          the one way entries are written
+    app/Support/Balances.php        every balance, summed from postings, never stored
+    app/Support/EntryLine.php       reads a command-bar line: 84.20 Kroger Month Money
+    app/Support/Money.php           whole cents <-> "1,234.56"
+    app/Providers/AppServiceProvider.php  escapes email Markdown (keep it)
     app/Filament/                   admin panel resources
     app/Providers/Filament/AdminPanelProvider.php  panel config and colours
     database/migrations/            schema history
@@ -128,24 +130,27 @@ bar, weighed against the whole flow, not the latest snag.
 
 ## Conventions
 
-- **The example domain is `Message`** — a thing that moves through states.
-  Rename or delete it. If you keep a status column, keep the stored value the
-  same word the interface shows (`queued` → Queued) so no mapping layer exists.
+- **Money is whole cents, negative for money out,** and every balance is a sum
+  of postings at the moment it is asked for (`Balances`). Write entries only
+  through `Ledger`, which keeps an entry's two sides in one currency inside one
+  database transaction. An opening balance is `EntryKind::Opening`; income is
+  read through `Posting::income()`, which leaves openings out, so ma'aser and
+  returns must read income from there too. Keep a stored state value the same
+  word the interface shows (`confirmed` → Confirmed) so no mapping layer exists;
+  a code with a longer name (`CAD` → Canadian dollars) is not a state.
 - **Integrations degrade, they don't crash** — where nothing is lost by it.
   Where degrading would give something away or let somebody in, as with payments
-  and access, fail closed: refuse, and say why. `Sms` logs and returns when its
-  keys are missing, so a fresh clone runs end to end and tests need no HTTP fake
-  — `$this->swap(Sms::class, Sms::unconfigured())`. Email is the same bargain:
+  and access, fail closed: refuse, and say why. A client for a bank feed should
+  log and return when its keys are missing, so a fresh clone runs end to end
+  and tests need no HTTP fake. Email is the same bargain:
   `.env.example` ships `MAIL_MAILER=log`, so mail renders into `storage/logs`
   with no Resend account.
-- **Email is a queued Notification, not a Mailable.** Copy
-  `App\Notifications\MessageFailed` — `implements ShouldQueue`, `via()` returns
-  `['mail']`, and the body is MailMessage's fluent methods so Laravel's markdown
+- **Email is a queued Notification, not a Mailable:** `implements
+  ShouldQueue`, `via()` returns `['mail']`, and the body is MailMessage's fluent methods so Laravel's markdown
   template styles it. Email cannot reach `tokens.css`; don't try.
 - **Anything with a network in the way goes on a queue,** unless the request
-  needs the answer to respond, such as a payment page to redirect to. Copy
-  `App\Jobs\SendMessage`: the request checks ownership and dispatches, the job
-  makes the call and writes a terminal state, and `failed()` writes one too so a
+  needs the answer to respond, such as a payment page to redirect to. The
+  request dispatches a job; the job makes the call and writes a terminal state, and `failed()` writes one too so a
   row is never stranded mid-flight. Nothing moves past Scheduled in development
   until `php artisan queue:work` is running.
 - **Adding config** means editing `config/*.php` and `.env.example` in the same
@@ -163,9 +168,9 @@ bar, weighed against the whole flow, not the latest snag.
 - **A state a job or an action owns is read-only in Filament.** `--generate`
   makes every enum column an editable Select: a second way through the states
   that skips the job, the notification and the guard, and leaves a row saying
-  Sent that nobody sent. Copy `MessageForm`, which disables `status`,
-  `failure_reason` and `sent_at`, not the generator's output. The panel reads
-  state, the app writes it.
+  Sent that nobody sent. Disable those fields rather than keep the generator's
+  output. The panel reads state, the app writes it; ledger rows are written
+  only through `Ledger`, never from Filament.
 - Feature tests are PHPUnit classes (not Pest functions), matching the starter
   kit. Volt components are tested with `Volt::actingAs($user)->test('name')`.
 
@@ -223,5 +228,6 @@ eleven-shade palette by hand.
 **The shell** is `components/layouts/app.blade.php`; what it links to is
 `App\Support\Navigation`. A nav entry or key hint appears once a route with
 its listed name exists, so a new page needs only its route. The accounts rail
-is `components/shell/accounts-rail.blade.php`; the command bar is the Volt
-component `command-bar`, and `resources/js/app.js` binds `/` and the hint keys.
+is the Volt component `accounts-rail`; it and every ledger page redraw on the
+`ledger-changed` event, which anything that writes entries dispatches. The
+command bar is the Volt component `command-bar`, and `resources/js/app.js` binds `/` and the hint keys.

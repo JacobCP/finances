@@ -1,0 +1,19 @@
+{{-- Where an entry's money went: its envelope, "Split 3" for several, or
+     that it still waits to be placed. Expects $entry with postings.envelope
+     loaded. --}}
+@php
+    $placed = $entry->postings->whereNotNull('envelope_id');
+    $toPlace = $entry->kind === \App\Enums\EntryKind::Transaction ? $entry->toPlace() : 0;
+@endphp
+@if ($placed->count() === 1)
+    {{ $placed->first()->envelope->name }}
+@elseif ($placed->count() > 1)
+    Split {{ $placed->count() }}
+@endif
+@if ($toPlace !== 0)
+    @if ($placed->isEmpty())
+        <span class="text-flag">Not placed yet</span>
+    @else
+        <span class="text-flag">· {{ \App\Support\Money::format(abs($toPlace)) }} left to place</span>
+    @endif
+@endif

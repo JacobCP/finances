@@ -209,6 +209,23 @@ Done:
   reopen sign-up. Sign-in is by email and password. Nav entries appear as
   their routes are defined (see `App\Support\Navigation` for the names);
   the command bar answers that nothing runs yet until part 1 reads entries.
+- **Part 1, accounts, envelopes, transactions (December 2026):** entities,
+  accounts (one currency each, a usual envelope, confirmed or provisional),
+  envelopes with Cash in CAD and USD, and entries with two sides: postings on
+  accounts and postings on envelopes, in whole cents, negative for money out.
+  Balances are summed from postings (`App\Support\Balances`); entries are
+  written only through `App\Support\Ledger`. Opening balances are their own
+  entry kind, one per account and per envelope and currency, and
+  `Posting::income()` leaves them out, so ma'aser and returns must read income
+  through it. Splits, categories (one level of subcategories), tags per split,
+  notes and private files (`FILES_DISK`, which needs a private bucket on
+  Cloud) are on the transaction page. The balance check is on /envelopes; a
+  negative "to place" means spending not yet taken from an envelope. The
+  command bar records `84.20 Kroger Month Money` (EntryLine: amount first, +
+  for money in, envelope at the end, an account named anywhere or the last
+  one used, payee the rest); with no envelope it waits to be placed. The
+  Message example and the SMS service are gone. Combined lines are part 2's,
+  with `SplitAndCombineTest` holding the split half until then.
 
 The look (AGENTS.md's design direction) is set before step 6's screens are
 built, and checked on each screen after.

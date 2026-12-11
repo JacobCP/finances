@@ -110,7 +110,7 @@
                 </div>
             </main>
 
-            <x-shell.accounts-rail />
+            <livewire:accounts-rail />
         </div>
 
         @fluxScripts
