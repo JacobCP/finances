@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\EntryKind;
 use App\Models\Account;
 use App\Models\Entity;
 use App\Models\Entry;
@@ -10,7 +11,8 @@ use Livewire\Volt\Component;
 use Livewire\WithPagination;
 
 /*
- * Every entry on a real account, newest first, filterable by entity and
+ * Every entry on a real account, newest first, a combined line once in place
+ * of its originals, filterable by entity and
  * account, and by a word in the payee or notes.
  */
 new #[Title('Transactions · Finances')] class extends Component {
@@ -35,18 +37,24 @@ new #[Title('Transactions · Finances')] class extends Component {
 
     public function with(): array
     {
+        $onAccount = function ($query) {
+            $query->whereNotNull('account_id')
+                ->when($this->account !== '', fn ($q) => $q->where('account_id', (int) $this->account))
+                ->when($this->entity !== '', fn ($q) => $q->whereHas('account', fn ($a) => $a->where('entity_id', (int) $this->entity)));
+        };
+
+        // A combined line shows once, in place of its originals.
         $entries = Entry::query()
-            ->whereHas('postings', function ($query) {
-                $query->whereNotNull('account_id')
-                    ->when($this->account !== '', fn ($q) => $q->where('account_id', (int) $this->account))
-                    ->when($this->entity !== '', fn ($q) => $q->whereHas('account', fn ($a) => $a->where('entity_id', (int) $this->entity)));
-            })
+            ->whereNull('combined_id')
+            ->where(fn ($query) => $query
+                ->whereHas('postings', $onAccount)
+                ->orWhere(fn ($line) => $line->where('kind', EntryKind::Combined)->whereHas('originals.postings', $onAccount)))
             ->when(trim($this->search) !== '', function ($query) {
                 // lower() on both sides: Postgres compares LIKE by case.
                 $like = '%'.mb_strtolower(trim($this->search)).'%';
                 $query->where(fn ($q) => $q->whereRaw('lower(payee) like ?', [$like])->orWhereRaw('lower(notes) like ?', [$like]));
             })
-            ->with(['postings.account', 'postings.envelope'])
+            ->with(['postings.account', 'postings.envelope', 'originals.postings.account'])
             ->orderByDesc('date')->orderByDesc('id')
             ->paginate(50);
 
@@ -105,12 +113,37 @@ new #[Title('Transactions · Finances')] class extends Component {
                 </thead>
                 <tbody>
                     @foreach ($entries as $entry)
+                        @if ($entry->kind === EntryKind::Combined)
+                            @php($sides = $entry->originals->flatMap->postings->whereNotNull('account_id'))
+                            @php($left = (int) $sides->sum('amount') - (int) $entry->postings->whereNotNull('envelope_id')->sum('amount'))
+                            @php($placedIn = $entry->postings->whereNotNull('envelope_id'))
+                            <tr class="border-b border-rule last:border-b-0 hover:bg-surface-2" wire:key="entry-{{ $entry->id }}">
+                                <td class="figure whitespace-nowrap px-3.5 py-2 text-slate">{{ $entry->originals->min('date')?->format('M j') }}–{{ $entry->originals->max('date')?->format('j') }}</td>
+                                <td class="px-3.5 py-2">
+                                    <a href="{{ route('combined.show', $entry) }}" class="hover:underline" wire:navigate>{{ $entry->payee ?? 'Combined line' }}</a>
+                                    <span class="block text-xs text-slate">Combined · {{ $entry->originals->count() }}<span class="desk:hidden"> · {{ $sides->first()?->account?->name }}</span></span>
+                                </td>
+                                <td class="hidden px-3.5 py-2 text-slate desk:table-cell">{{ $sides->pluck('account.name')->unique()->join(', ') }}</td>
+                                <td class="hidden px-3.5 py-2 text-slate desk:table-cell">
+                                    @if ($placedIn->count() === 1)
+                                        {{ $placedIn->first()->envelope->name }}
+                                    @elseif ($placedIn->count() > 1)
+                                        Split {{ $placedIn->count() }}
+                                    @endif
+                                    @if ($left !== 0)
+                                        <span class="text-flag">{{ $placedIn->isEmpty() ? 'Not placed yet' : '· '.\App\Support\Money::format(abs($left)).' left to place' }}</span>
+                                    @endif
+                                </td>
+                                <td class="px-3.5 py-2 text-right"><x-money :cents="(int) $sides->sum('amount')" :currency="$sides->first()?->currency" :tone="false" /></td>
+                            </tr>
+                            @continue
+                        @endif
                         @php($side = $entry->postings->whereNotNull('account_id')->first())
                         <tr class="border-b border-rule last:border-b-0 hover:bg-surface-2" wire:key="entry-{{ $entry->id }}">
                             <td class="figure whitespace-nowrap px-3.5 py-2 text-slate">{{ $entry->date->format('M j') }}</td>
                             <td class="px-3.5 py-2">
-                                <a href="{{ route('transactions.show', $entry) }}" class="hover:underline" wire:navigate>{{ $entry->kind === \App\Enums\EntryKind::Opening ? 'Opening balance' : ($entry->payee ?? 'No payee') }}</a>
-                                <span class="block text-xs text-slate desk:hidden">{{ $side->account->name }}@if ($entry->kind === \App\Enums\EntryKind::Transaction) · @include('partials.placed', ['entry' => $entry])@endif</span>
+                                <a href="{{ route('transactions.show', $entry) }}" class="hover:underline" wire:navigate>{{ $entry->kind === EntryKind::Opening ? 'Opening balance' : ($entry->payee ?? 'No payee') }}</a>
+                                <span class="block text-xs text-slate desk:hidden">{{ $side->account->name }}@if ($entry->kind === EntryKind::Transaction) · @include('partials.placed', ['entry' => $entry])@endif</span>
                             </td>
                             <td class="hidden px-3.5 py-2 text-slate desk:table-cell">{{ $side->account->name }}</td>
                             <td class="hidden px-3.5 py-2 text-slate desk:table-cell">@include('partials.placed', ['entry' => $entry])</td>

@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\Entry;
 use Illuminate\Support\Facades\Route;
 
 /**
@@ -12,8 +13,8 @@ use Illuminate\Support\Facades\Route;
  * An entry whose route is not defined yet is left out (nav) or shown without
  * a link (hints), so the shell never offers a page that 404s. A later part
  * adds its page by defining a route with the name listed here; nothing in the
- * layout changes. Counts (Review 7, To-dos 2) come from `counts()`, which is
- * empty until the parts that own those numbers fill it in.
+ * layout changes. Counts (Review 7, To-dos 2) come from `counts()`; Review's
+ * is what waits to be placed, and later parts add theirs.
  */
 class Navigation
 {
@@ -62,7 +63,11 @@ class Navigation
      */
     public static function counts(): array
     {
-        return [];
+        if (! auth()->check()) {
+            return [];
+        }
+
+        return ['review' => Entry::query()->waiting()->count()];
     }
 
     /**

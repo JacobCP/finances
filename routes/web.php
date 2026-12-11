@@ -20,6 +20,12 @@ Route::middleware(['auth'])->group(function () {
     Volt::route('transactions/new', 'transactions.edit')->name('transactions.create');
     Volt::route('transactions/{entry}', 'transactions.edit')->name('transactions.show');
 
+    Volt::route('combined/{entry}', 'transactions.combined')->name('combined.show');
+
+    Volt::route('review', 'review.index')->name('review');
+    Volt::route('rules', 'rules.index')->name('rules');
+    Volt::route('imports/new', 'imports.create')->name('imports.create');
+
     Volt::route('categories', 'categories.index')->name('categories');
 
     // A linked file, only ever through here: the disk is private.

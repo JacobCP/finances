@@ -11,6 +11,7 @@ use App\Models\Account;
 use App\Models\Category;
 use App\Models\Entity;
 use App\Models\Envelope;
+use App\Models\Rule;
 use App\Models\Tag;
 use App\Models\User;
 use App\Support\Balances;
@@ -97,6 +98,8 @@ class DatabaseSeeder extends Seeder
             ['envelope_id' => $month, 'amount' => -160_00, 'category_id' => $groceries->id, 'description' => 'Food'],
             ['envelope_id' => $envelopes['Presents']->id, 'amount' => -52_15, 'description' => 'Gift for the Levys'],
         ]);
+        Rule::create(['match' => 'KROGER', 'envelope_id' => $month, 'category_id' => $groceries->id, 'payee' => 'Kroger', 'direction' => 'out']);
+
         Ledger::recordTransaction($chase, $start->copy()->addDays(7), 'Amazon', -46_18);
         Ledger::recordTransaction($chase, $start->copy()->addDays(8), 'Target', -110_00);
 
