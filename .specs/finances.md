@@ -278,6 +278,27 @@ Done:
   income. Envelope, category, tag and entity names are now unique ignoring
   case and spaces (`App\Rules\UniqueName`, `App\Support\Name`), and the
   command bar says so if two old envelopes still share a name.
+- **Part 3 of the order, envelope moves (December 2026):** a move
+  (`/moves/new`, the M key; `EntryKind::Move`) is one entry with two
+  envelope postings in one currency, written by `Ledger::recordMove`,
+  `updateMove`; it may leave an envelope negative. A virtual exchange
+  (`/exchanges/new`, the X key; `EntryKind::Exchange`) is one entry whose
+  four postings are the "four linked entries": the envelope gives one
+  currency and gets the other (described `Ledger::EXCHANGED`), the envelope
+  on the other side does the reverse (`Ledger::OTHER_SIDE`), so each
+  currency sums to zero and no account changes. The rate is always CAD per
+  USD, kept on `entries.rate` and handled in whole millionths by
+  `App\Support\Rate` (× from USD, ÷ from CAD, rounded to the cent). The
+  other side and the rate are filled in from the last exchange entered.
+  Both pages stay open for the next entry, list the latest below, and edit
+  and delete at `/moves/{id}` and `/exchanges/{id}`; `?from=`, `?to=`,
+  `?currency=` and `?amount=` fill a move in, `?envelope=` an exchange, and
+  an envelope's page links to both. `Entry::url()` gives any entry's page.
+  `kind->isBetweenEnvelopes()` marks both; neither waits in Review or counts
+  as income. A transfer's own optional move stays as part 3 left it (two
+  postings described `Ledger::MOVE`). A CAD to USD transfer between
+  accounts is still two transactions, each placed; no "real exchange"
+  match was built.
 
 The look (AGENTS.md's design direction) is set before step 6's screens are
 built, and checked on each screen after.
@@ -298,8 +319,10 @@ Tests in `tests/Feature`:
   list, with Plaid faked.
 - `TransferMatchTest`: two bank transactions match into one transfer, with an
   optional envelope move.
-- `CurrencyExchangeTest`: an exchange creates four linked entries and leaves
-  real balances unchanged.
+- `CurrencyExchangeTest`: an exchange creates four linked entries (the four
+  postings of one exchange entry) and leaves real balances unchanged.
+- `EnvelopeMoveTest`: a move is one entry with two sides and leaves every
+  account as it was.
 - `MaaserTest`: income sets aside rate × (amount + deduction) into the chosen
   envelope; a lowered amount shows as still to take; covering moves the
   chosen part.

@@ -143,7 +143,7 @@ new class extends Component {
                 ->join('entries', 'entries.id', '=', 'postings.entry_id')
                 ->orderByDesc('entries.date')->orderByDesc('entries.id')
                 ->select('postings.*')
-                ->with(['entry.postings.account', 'category.parent'])
+                ->with(['entry.postings.account', 'entry.postings.envelope', 'category.parent'])
                 ->limit(100)
                 ->get(),
         ];
@@ -153,7 +153,13 @@ new class extends Component {
 <div class="grid gap-8">
     <header>
         <p class="text-xs text-slate"><a href="{{ route('envelopes') }}" class="hover:text-ink" wire:navigate>Envelopes</a></p>
-        <h1 class="mt-1">{{ $envelope->name }}</h1>
+        <div class="mt-1 flex flex-wrap items-baseline justify-between gap-3">
+            <h1>{{ $envelope->name }}</h1>
+            <div class="flex items-center gap-4 text-sm">
+                <a href="{{ route('moves.create', ['from' => $envelope->id]) }}" class="text-slate underline-offset-2 hover:text-ink hover:underline" wire:navigate>Move money</a>
+                <a href="{{ route('exchanges.create', ['envelope' => $envelope->id]) }}" class="text-slate underline-offset-2 hover:text-ink hover:underline" wire:navigate>Exchange currency</a>
+            </div>
+        </div>
     </header>
 
     <section aria-label="Cash" class="grid grid-cols-2 gap-3">
@@ -185,8 +191,16 @@ new class extends Component {
                             <tr class="border-b border-rule last:border-b-0 hover:bg-surface-2">
                                 <td class="figure whitespace-nowrap px-3.5 py-2 text-slate">{{ $posting->entry->date->format('M j') }}</td>
                                 <td class="px-3.5 py-2">
-                                    <a href="{{ route('transactions.show', $posting->entry) }}" class="hover:underline" wire:navigate>{{ $posting->entry->kind === \App\Enums\EntryKind::Opening ? 'Opening balance' : ($posting->entry->payee ?? 'No payee') }}</a>
-                                    @if ($posting->description)
+                                    <a href="{{ $posting->entry->url() }}" class="hover:underline" wire:navigate>{{ match ($posting->entry->kind) {
+                                        \App\Enums\EntryKind::Opening => 'Opening balance',
+                                        \App\Enums\EntryKind::Move => $posting->entry->payee ?? 'Envelope move',
+                                        \App\Enums\EntryKind::Exchange => 'Exchange '.$posting->entry->payee,
+                                        default => $posting->entry->payee ?? 'No payee',
+                                    } }}</a>
+                                    @if ($posting->entry->kind === \App\Enums\EntryKind::Move)
+                                        @php($other = $posting->entry->postings->first(fn ($p) => $p->id !== $posting->id))
+                                        <span class="block text-xs text-slate">{{ $posting->amount < 0 ? 'Moved to' : 'Moved from' }} {{ $other?->envelope?->name }}</span>
+                                    @elseif ($posting->description)
                                         <span class="block text-xs text-slate">{{ $posting->description }}</span>
                                     @endif
                                 </td>

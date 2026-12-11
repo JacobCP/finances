@@ -59,8 +59,8 @@ new class extends Component {
             return;
         }
 
-        if ($entry?->exists && $entry->kind === EntryKind::Transfer) {
-            $this->redirectRoute('transfers.show', $entry, navigate: true);
+        if ($entry?->exists && ($entry->kind->holdsOriginals() || $entry->kind->isBetweenEnvelopes())) {
+            $this->redirect($entry->url(), navigate: true);
 
             return;
         }

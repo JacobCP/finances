@@ -419,6 +419,232 @@ class Ledger
     }
 
     /**
+     * Move Cash from one envelope to another in one currency: one entry, two
+     * sides. No account changes, so the balance check is unchanged.
+     */
+    public static function recordMove(Envelope $from, Envelope $to, Currency $currency, int $amount, CarbonInterface $date, ?string $description = null, ?string $notes = null): Entry
+    {
+        static::checkMove($from, $to, $amount);
+
+        return DB::transaction(function () use ($from, $to, $currency, $amount, $date, $description, $notes) {
+            $entry = Entry::create([
+                'kind' => EntryKind::Move,
+                'date' => $date->toDateString(),
+                'payee' => $description,
+                'notes' => $notes,
+            ]);
+
+            static::writeMoveSides($entry, $from, $to, $currency, $amount);
+
+            return $entry;
+        });
+    }
+
+    /** Replace a move's fields and both its sides at once. */
+    public static function updateMove(Entry $entry, Envelope $from, Envelope $to, Currency $currency, int $amount, CarbonInterface $date, ?string $description = null, ?string $notes = null): Entry
+    {
+        if ($entry->kind !== EntryKind::Move) {
+            throw new InvalidArgumentException('Only an envelope move is edited this way.');
+        }
+        static::checkMove($from, $to, $amount);
+
+        return DB::transaction(function () use ($entry, $from, $to, $currency, $amount, $date, $description, $notes) {
+            $entry = static::stillThere($entry, 'move');
+            $entry->update(['date' => $date->toDateString(), 'payee' => $description, 'notes' => $notes]);
+            $entry->postings()->delete();
+            static::writeMoveSides($entry, $from, $to, $currency, $amount);
+
+            return $entry->refresh();
+        });
+    }
+
+    /**
+     * A move read back: from, to, currency and the amount moved.
+     *
+     * @return array{from: Envelope, to: Envelope, currency: Currency, amount: int}
+     */
+    public static function readMove(Entry $entry): array
+    {
+        if ($entry->kind !== EntryKind::Move) {
+            throw new InvalidArgumentException('This is not an envelope move.');
+        }
+
+        $sides = $entry->envelopePostings()->with('envelope')->get();
+        $out = $sides->firstWhere('amount', '<', 0);
+        $in = $sides->firstWhere('amount', '>', 0);
+
+        return ['from' => $out->envelope, 'to' => $in->envelope, 'currency' => $in->currency, 'amount' => $in->amount];
+    }
+
+    /** The entry as it stands, locked, or why it cannot be saved: it was deleted meanwhile. */
+    private static function stillThere(Entry $entry, string $what): Entry
+    {
+        return Entry::query()->lockForUpdate()->find($entry->id)
+            ?? throw new InvalidArgumentException("This {$what} was deleted meanwhile. Start a new one.");
+    }
+
+    private static function checkMove(Envelope $from, Envelope $to, int $amount): void
+    {
+        if ($from->is($to)) {
+            throw new InvalidArgumentException('Pick two different envelopes.');
+        }
+        if ($amount <= 0) {
+            throw new InvalidArgumentException('Move an amount above zero.');
+        }
+    }
+
+    private static function writeMoveSides(Entry $entry, Envelope $from, Envelope $to, Currency $currency, int $amount): void
+    {
+        foreach ([[$from, -$amount], [$to, $amount]] as [$envelope, $part]) {
+            $entry->postings()->create([
+                'envelope_id' => $envelope->id,
+                'bucket' => Bucket::Cash,
+                'currency' => $currency,
+                'amount' => $part,
+            ]);
+        }
+    }
+
+    /** The description on the two postings of the envelope that exchanged. */
+    public const EXCHANGED = 'Exchanged';
+
+    /** The description on the two postings of the envelope on the other side. */
+    public const OTHER_SIDE = 'Other side of an exchange';
+
+    /**
+     * A virtual currency exchange: $envelope gives up $amount in $from and
+     * takes it at $rate in the other currency; $otherSide does the reverse.
+     * Four postings on one entry, shown as one exchange. Each currency's
+     * postings sum to zero, so every real balance and the balance check stay
+     * as they were. The rate is millionths of a Canadian dollar per US
+     * dollar (App\Support\Rate).
+     */
+    public static function exchange(Envelope $envelope, Currency $from, int $amount, int $rate, Envelope $otherSide, CarbonInterface $date, ?string $notes = null): Entry
+    {
+        static::checkExchange($envelope, $amount, $rate, $otherSide);
+
+        return DB::transaction(function () use ($envelope, $from, $amount, $rate, $otherSide, $date, $notes) {
+            $entry = Entry::create(['kind' => EntryKind::Exchange, 'date' => $date->toDateString()]);
+            static::writeExchange($entry, $envelope, $from, $amount, $rate, $otherSide, $notes);
+
+            return $entry;
+        });
+    }
+
+    /** Replace an exchange's fields and all four postings at once. */
+    public static function updateExchange(Entry $entry, Envelope $envelope, Currency $from, int $amount, int $rate, Envelope $otherSide, CarbonInterface $date, ?string $notes = null): Entry
+    {
+        if ($entry->kind !== EntryKind::Exchange) {
+            throw new InvalidArgumentException('Only a currency exchange is edited this way.');
+        }
+        static::checkExchange($envelope, $amount, $rate, $otherSide);
+
+        return DB::transaction(function () use ($entry, $envelope, $from, $amount, $rate, $otherSide, $date, $notes) {
+            $entry = static::stillThere($entry, 'exchange');
+            $entry->update(['date' => $date->toDateString()]);
+            $entry->postings()->delete();
+            static::writeExchange($entry, $envelope, $from, $amount, $rate, $otherSide, $notes);
+
+            return $entry->refresh();
+        });
+    }
+
+    /**
+     * An exchange read back: the envelope, what it gave and got, the rate
+     * in millionths, and the envelope on the other side.
+     *
+     * @return array{envelope: Envelope, from: Currency, to: Currency, amount: int, received: int, rate: int, otherSide: Envelope}
+     */
+    public static function readExchange(Entry $entry): array
+    {
+        if ($entry->kind !== EntryKind::Exchange) {
+            throw new InvalidArgumentException('This is not a currency exchange.');
+        }
+
+        $postings = $entry->relationLoaded('postings') ? $entry->postings : $entry->postings()->get();
+        $postings->loadMissing('envelope');
+        $gave = $postings->where('description', static::EXCHANGED)->firstWhere('amount', '<', 0);
+        $got = $postings->where('description', static::EXCHANGED)->firstWhere('amount', '>', 0);
+        $other = $postings->firstWhere('description', static::OTHER_SIDE);
+
+        return [
+            'envelope' => $gave->envelope,
+            'from' => $gave->currency,
+            'to' => $got->currency,
+            'amount' => -$gave->amount,
+            'received' => $got->amount,
+            'rate' => Rate::parse((string) $entry->rate) ?? 0,
+            'otherSide' => $other->envelope,
+        ];
+    }
+
+    /**
+     * The envelope that took the other side of the latest exchange, to fill
+     * in the next one.
+     */
+    public static function lastOtherSide(): ?Envelope
+    {
+        return Posting::query()
+            ->where('description', static::OTHER_SIDE)
+            ->whereHas('entry', fn ($entry) => $entry->where('kind', EntryKind::Exchange))
+            ->latest('id')
+            ->first()?->envelope;
+    }
+
+    private static function checkExchange(Envelope $envelope, int $amount, int $rate, Envelope $otherSide): void
+    {
+        if ($envelope->is($otherSide)) {
+            throw new InvalidArgumentException('Another envelope has to take the other side of the exchange.');
+        }
+        if ($amount <= 0 || $amount > Rate::MAX_CENTS) {
+            throw new InvalidArgumentException('Exchange an amount above zero and at most 1,000,000,000.00.');
+        }
+        if ($rate <= 0 || $rate > Rate::MAX) {
+            throw new InvalidArgumentException('Give the rate in Canadian dollars per US dollar, such as 1.37.');
+        }
+    }
+
+    private static function writeExchange(Entry $entry, Envelope $envelope, Currency $from, int $amount, int $rate, Envelope $otherSide, ?string $notes): void
+    {
+        $to = $from === Currency::USD ? Currency::CAD : Currency::USD;
+        $received = Rate::convert($amount, $from, $rate);
+        if ($received === 0) {
+            throw new InvalidArgumentException('That comes to nothing in '.$to->value.'. Exchange a larger amount.');
+        }
+
+        $entry->update([
+            'payee' => $from->value.' to '.$to->value.' at '.Rate::format($rate),
+            'notes' => $notes,
+            'rate' => Rate::decimal($rate),
+        ]);
+
+        foreach ([
+            [$envelope, $from, -$amount, static::EXCHANGED],
+            [$envelope, $to, $received, static::EXCHANGED],
+            [$otherSide, $from, $amount, static::OTHER_SIDE],
+            [$otherSide, $to, -$received, static::OTHER_SIDE],
+        ] as [$target, $currency, $part, $description]) {
+            $entry->postings()->create([
+                'envelope_id' => $target->id,
+                'bucket' => Bucket::Cash,
+                'currency' => $currency,
+                'amount' => $part,
+                'description' => $description,
+            ]);
+        }
+    }
+
+    /** Delete a move or an exchange; envelopes go back to as they were. */
+    public static function deleteBetweenEnvelopes(Entry $entry): void
+    {
+        if (! $entry->kind->isBetweenEnvelopes()) {
+            throw new InvalidArgumentException('Only a move or an exchange is deleted this way.');
+        }
+
+        $entry->delete();
+    }
+
+    /**
      * Fix a difference between the books and a bank or entered balance: a
      * correction entry on the account, dated that day, with a note saying
      * why. With an envelope it is placed there at once; without one it
