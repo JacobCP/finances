@@ -39,7 +39,7 @@ class BankSync
     {
         // Where this sync starts from. Tying a new account resets these
         // while a sync may be running; that reset must outlive this sync.
-        $startedFrom = [$connection->cursor, $connection->last_synced_at?->getTimestamp()];
+        $startedFrom = (int) $connection->resets;
         $result = $this->fetch($connection);
         $mapped = $connection->accounts()->get()->keyBy('feed_account_id');
         $counts = ['added' => 0, 'placed' => 0, 'changed' => 0, 'removed' => 0];
@@ -48,7 +48,7 @@ class BankSync
 
         DB::transaction(function () use ($connection, $result, $mapped, $startedFrom, &$counts, &$problems, &$resetMeanwhile) {
             $now = BankConnection::query()->lockForUpdate()->find($connection->id);
-            $resetMeanwhile = $now !== null && [$now->cursor, $now->last_synced_at?->getTimestamp()] !== $startedFrom;
+            $resetMeanwhile = $now !== null && (int) $now->resets !== $startedFrom;
 
             $rules = new Rules;
             $feeds = collect($result->accounts)->keyBy('id');

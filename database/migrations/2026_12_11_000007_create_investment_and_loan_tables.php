@@ -70,6 +70,13 @@ return new class extends Migration
             $table->bigInteger('loan_interest')->default(0);
         });
 
+        // Counts the times tying an account reset a connection's sync, so
+        // a sync running meanwhile can tell, even from an already empty
+        // cursor (part 5's review: the reset was lost).
+        Schema::table('bank_connections', function (Blueprint $table) {
+            $table->unsignedInteger('resets')->default(0);
+        });
+
         Schema::create('commitments', function (Blueprint $table) {
             $table->id();
             $table->foreignId('investment_id')->constrained()->cascadeOnDelete();
@@ -85,6 +92,10 @@ return new class extends Migration
     public function down(): void
     {
         Schema::dropIfExists('commitments');
+
+        Schema::table('bank_connections', function (Blueprint $table) {
+            $table->dropColumn('resets');
+        });
 
         Schema::table('entries', function (Blueprint $table) {
             $table->dropForeign(['investment_id']);

@@ -208,4 +208,32 @@ class InvestmentAndLoanPagesTest extends TestCase
         $this->assertSame(-18_640_000, Loans::balance(Loan::sole()));
         $this->assertTrue(Loan::sole()->investment->is($investment));
     }
+
+    public function test_saving_a_linked_transaction_unchanged_keeps_its_cash_and_value(): void
+    {
+        $bank = Account::factory()->create();
+        $investment = Investment::factory()->create();
+        $entry = Ledger::recordInvestmentMoney($investment, $bank, Carbon::parse('2026-01-01'), InvestmentRole::CapitalIn, 100_000);
+
+        Volt::actingAs(User::factory()->create())
+            ->test('transactions.edit', ['entry' => $entry])
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $this->assertSame(-100_000, Balances::envelope($investment->envelope_id, Currency::CAD));
+        $this->assertSame(100_000, Investments::value($investment));
+        $this->assertSame(0, $entry->fresh()->toPlace());
+    }
+
+    public function test_two_accounts_that_shared_a_name_before_can_still_be_saved(): void
+    {
+        $a = Account::factory()->create(['name' => 'TD Chequing']);
+        Account::factory()->usd()->create(['name' => 'TD Chequing', 'entity_id' => $a->entity_id]);
+
+        Volt::actingAs(User::factory()->create())
+            ->test('accounts.show', ['account' => $a])
+            ->set('standing', 'provisional')
+            ->call('save')
+            ->assertHasNoErrors('name');
+    }
 }

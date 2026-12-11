@@ -226,6 +226,7 @@ new #[Title('Bank feeds · Finances')] class extends Component {
         // Plaid from no cursor, SimpleFIN from the earliest Take from. Lines
         // already here are skipped by their keys.
         $connection->update(['cursor' => null, 'last_synced_at' => null]);
+        $connection->increment('resets');
         SyncBankConnection::dispatch($connection->id);
         unset($this->mapping[$key]);
         $this->said = 'Tied. Its transactions arrive with the sync now running: through your rules, or in Review.';

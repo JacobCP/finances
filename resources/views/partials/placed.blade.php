@@ -3,7 +3,7 @@
      loaded. --}}
 @php
     $inLine = $entry->combined_id !== null;
-    $placed = $entry->postings->whereNotNull('envelope_id');
+    $placed = $entry->postings->whereNotNull('envelope_id')->where('bucket', \App\Enums\Bucket::Cash);
     $toPlace = $entry->kind->isPlacedLikeATransaction() ? $entry->toPlace() : 0;
 @endphp
 @if ($inLine && $entry->combinedLine?->kind === \App\Enums\EntryKind::Transfer)

@@ -71,7 +71,9 @@ new class extends Component {
     public function rules(): array
     {
         return [
-            'name' => ['required', 'string', 'max:100', new \App\Rules\UniqueName('accounts', 'There is already an account by that name. Pick another, such as one with the last four digits.', $this->account->id)],
+            // Checked only on a new name, so two accounts that shared one
+            // before names were unique can still be saved until renamed.
+            'name' => ['required', 'string', 'max:100', ...(\App\Support\Name::key($this->name) === \App\Support\Name::key($this->account->name) ? [] : [new \App\Rules\UniqueName('accounts', 'There is already an account by that name. Pick another, such as one with the last four digits.', $this->account->id)])],
             'entity_id' => ['required', 'exists:entities,id'],
             'kind' => ['required', Rule::enum(AccountKind::class)],
             'usual_envelope_id' => ['nullable', 'exists:envelopes,id'],

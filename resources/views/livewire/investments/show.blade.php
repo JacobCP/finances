@@ -125,6 +125,49 @@ new class extends Component {
     #[On('ledger-changed')]
     public function refresh(): void {}
 
+    /**
+     * Every form's rules; each action validates its own fields.
+     *
+     * @return array<string, mixed>
+     */
+    public function rules(): array
+    {
+        return [
+            'valuation_date' => ['required', 'date'],
+            'valuation_value' => ['required', $this->amountRule('Type what it is worth, zero or more, such as 412,000.', zero: true)],
+            'valuation_category_id' => ['nullable', Rule::exists('categories', 'id')->where('kind', CategoryKind::Income)],
+            'valuation_notes' => ['nullable', 'string', 'max:5000'],
+            'role' => ['required', Rule::enum(InvestmentRole::class)],
+            'account_id' => ['required', 'exists:accounts,id'],
+            'money_date' => ['required', 'date'],
+            'money_amount' => ['required', $this->amountRule('Type the amount, above zero, such as 25,000.')],
+            'money_payee' => ['nullable', 'string', 'max:255'],
+            'money_category_id' => ['nullable', 'exists:categories,id'],
+            'money_commitment_id' => ['nullable', Rule::exists('commitments', 'id')->where('investment_id', $this->investment->id)],
+            'link_entry_id' => ['required', 'exists:entries,id'],
+            'link_role' => ['required', Rule::enum(InvestmentRole::class)],
+            'link_category_id' => ['nullable', 'exists:categories,id'],
+            'commitment_amount' => ['required', $this->amountRule('Type the amount promised, above zero, such as 25,000.')],
+            'commitment_due' => ['nullable', 'date'],
+            'commitment_description' => ['nullable', 'string', 'max:255'],
+            'name' => ['required', 'string', 'max:100', new UniqueName('investments', 'There is already an investment by that name. Pick another.', $this->investment->id)],
+            'envelope_id' => ['required', 'exists:envelopes,id'],
+            'currency' => ['required', Rule::enum(Currency::class)],
+            'standing' => ['required', Rule::enum(Standing::class)],
+            'sold_on' => ['nullable', 'date'],
+            'notes' => ['nullable', 'string', 'max:5000'],
+            'group_ids' => ['array'],
+            'group_ids.*' => ['integer', 'exists:investment_groups,id'],
+            'opening' => ['nullable', 'string', function ($attribute, $value, $fail) {
+                $cents = Money::parse($value);
+                if ($value !== '' && ($cents === null || $cents < 0)) {
+                    $fail('Type the value it started at, such as 412,000.00, or leave it blank.');
+                }
+            }],
+            'opening_date' => ['required', 'date'],
+        ];
+    }
+
     /** @return array<string, string> */
     public function messages(): array
     {
@@ -178,12 +221,7 @@ new class extends Component {
     public function saveValuation(): void
     {
         $this->said = null;
-        $this->validate([
-            'valuation_date' => ['required', 'date'],
-            'valuation_value' => ['required', $this->amountRule('Type what it is worth, zero or more, such as 412,000.', zero: true)],
-            'valuation_category_id' => ['nullable', Rule::exists('categories', 'id')->where('kind', CategoryKind::Income)],
-            'valuation_notes' => ['nullable', 'string', 'max:5000'],
-        ]);
+        $this->validate(array_intersect_key($this->rules(), array_flip(['valuation_date', 'valuation_value', 'valuation_category_id', 'valuation_notes'])));
 
         $existing = $this->valuation_id ? Entry::query()->where('investment_id', $this->investment->id)->find($this->valuation_id) : null;
         try {
@@ -202,7 +240,7 @@ new class extends Component {
 
     public function editValuation(int $id): void
     {
-        $entry = Entry::query()->where('investment_id', $this->investment->id)->where('kind', EntryKind::Revaluation)->with('postings')->find($id);
+        $entry = Entry::query()->where('investment_id', $this->investment->id)->where('kind', EntryKind::Revaluation)->where('payee', '!=', Ledger::SOLD)->with('postings')->find($id);
         if (! $entry) {
             return;
         }
@@ -220,7 +258,7 @@ new class extends Component {
 
     public function deleteValuation(int $id): void
     {
-        $entry = Entry::query()->where('investment_id', $this->investment->id)->where('kind', EntryKind::Revaluation)->find($id);
+        $entry = Entry::query()->where('investment_id', $this->investment->id)->where('kind', EntryKind::Revaluation)->where('payee', '!=', Ledger::SOLD)->find($id);
         if ($entry) {
             Ledger::deleteValuation($entry);
             $this->said = 'Valuation deleted.';
@@ -232,15 +270,7 @@ new class extends Component {
     public function recordMoney(): void
     {
         $this->said = null;
-        $this->validate([
-            'role' => ['required', Rule::enum(InvestmentRole::class)],
-            'account_id' => ['required', 'exists:accounts,id'],
-            'money_date' => ['required', 'date'],
-            'money_amount' => ['required', $this->amountRule('Type the amount, above zero, such as 25,000.')],
-            'money_payee' => ['nullable', 'string', 'max:255'],
-            'money_category_id' => ['nullable', 'exists:categories,id'],
-            'money_commitment_id' => ['nullable', Rule::exists('commitments', 'id')->where('investment_id', $this->investment->id)],
-        ]);
+        $this->validate(array_intersect_key($this->rules(), array_flip(['role', 'account_id', 'money_date', 'money_amount', 'money_payee', 'money_category_id', 'money_commitment_id'])));
 
         $role = InvestmentRole::from($this->role);
         $commitment = $role === InvestmentRole::CapitalIn && $this->money_commitment_id ? Commitment::find($this->money_commitment_id) : null;
@@ -261,11 +291,7 @@ new class extends Component {
     public function link(): void
     {
         $this->said = null;
-        $this->validate([
-            'link_entry_id' => ['required', 'exists:entries,id'],
-            'link_role' => ['required', Rule::enum(InvestmentRole::class)],
-            'link_category_id' => ['nullable', 'exists:categories,id'],
-        ]);
+        $this->validate(array_intersect_key($this->rules(), array_flip(['link_entry_id', 'link_role', 'link_category_id'])));
 
         try {
             Ledger::linkInvestment(Entry::findOrFail($this->link_entry_id), $this->investment, InvestmentRole::from($this->link_role),
@@ -301,11 +327,7 @@ new class extends Component {
     public function addCommitment(): void
     {
         $this->said = null;
-        $this->validate([
-            'commitment_amount' => ['required', $this->amountRule('Type the amount promised, above zero, such as 25,000.')],
-            'commitment_due' => ['nullable', 'date'],
-            'commitment_description' => ['nullable', 'string', 'max:255'],
-        ]);
+        $this->validate(array_intersect_key($this->rules(), array_flip(['commitment_amount', 'commitment_due', 'commitment_description'])));
 
         Commitment::create([
             'investment_id' => $this->investment->id,
@@ -340,23 +362,7 @@ new class extends Component {
     {
         $this->said = null;
         $this->name = Name::clean($this->name);
-        $this->validate([
-            'name' => ['required', 'string', 'max:100', new UniqueName('investments', 'There is already an investment by that name. Pick another.', $this->investment->id)],
-            'envelope_id' => ['required', 'exists:envelopes,id'],
-            'currency' => ['required', Rule::enum(Currency::class)],
-            'standing' => ['required', Rule::enum(Standing::class)],
-            'sold_on' => ['nullable', 'date'],
-            'notes' => ['nullable', 'string', 'max:5000'],
-            'group_ids' => ['array'],
-            'group_ids.*' => ['integer', 'exists:investment_groups,id'],
-            'opening' => ['nullable', 'string', function ($attribute, $value, $fail) {
-                $cents = Money::parse($value);
-                if ($value !== '' && ($cents === null || $cents < 0)) {
-                    $fail('Type the value it started at, such as 412,000.00, or leave it blank.');
-                }
-            }],
-            'opening_date' => ['required', 'date'],
-        ]);
+        $this->validate(array_intersect_key($this->rules(), array_flip(['name', 'envelope_id', 'currency', 'standing', 'sold_on', 'notes', 'group_ids', 'group_ids.*', 'opening', 'opening_date'])));
 
         $investment = $this->investment;
         $currency = Currency::from($this->currency);
@@ -376,7 +382,6 @@ new class extends Component {
                 'name' => $this->name,
                 'currency' => $currency,
                 'standing' => $this->standing,
-                'sold_on' => $this->sold_on ?: null,
                 'notes' => trim($this->notes) ?: null,
             ]);
             if ((int) $this->envelope_id !== $investment->envelope_id) {
@@ -384,13 +389,8 @@ new class extends Component {
             }
             $investment->groups()->sync(array_map('intval', $this->group_ids));
             Ledger::setHoldingOpening($investment, Money::parse($this->opening) ?? 0, Carbon::parse($this->opening_date));
-
-            // Sold: what is left of its value goes to nothing on that day,
-            // unless a valuation on or after it already says what it was.
-            if ($investment->sold_on && ! $investment->entries()->where('kind', EntryKind::Revaluation)->whereDate('date', '>=', $investment->sold_on)->exists()
-                && Investments::value($investment, $investment->sold_on) !== 0) {
-                Ledger::value($investment, $investment->sold_on, 0, null, 'Sold');
-            }
+            // Sold: what is left of its value goes to nothing at the sale.
+            Ledger::markSold($investment, $this->sold_on ? Carbon::parse($this->sold_on) : null);
         });
 
         $this->said = 'Saved.';
@@ -574,7 +574,9 @@ new class extends Component {
                                 </td>
                                 <td class="px-3.5 py-2 text-right"><x-money :cents="$line['amount']" :tone="false" /></td>
                                 <td class="px-3.5 py-2 text-right text-sm"><div class="flex flex-col items-end gap-1 desk:flex-row desk:justify-end desk:gap-3">
-                                    @if ($entry->kind === \App\Enums\EntryKind::Revaluation)
+                                    @if ($entry->kind === \App\Enums\EntryKind::Revaluation && $entry->payee === \App\Support\Ledger::SOLD)
+                                        <span class="text-xs text-slate">Clear Sold on to undo</span>
+                                    @elseif ($entry->kind === \App\Enums\EntryKind::Revaluation)
                                         <button type="button" wire:click="editValuation({{ $entry->id }})" class="text-slate underline underline-offset-2 hover:text-ink">Change</button>
                                         <button type="button" wire:click="deleteValuation({{ $entry->id }})" wire:confirm="Delete this valuation? Ma'aser set aside for it goes too." class="text-slate underline underline-offset-2 hover:text-ink">Delete</button>
                                     @elseif ($entry->kind->isPlacedLikeATransaction())

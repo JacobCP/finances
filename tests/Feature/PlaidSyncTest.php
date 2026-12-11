@@ -126,14 +126,16 @@ class PlaidSyncTest extends TestCase
     {
         Queue::fake();
         $connection = $this->connection();
-        $connection->update(['cursor' => 'c-old', 'last_synced_at' => now()->subHour()]);
+        // Already reset once, by the first account tied: the second reset
+        // writes the same empty cursor, and still has to be noticed.
+        $connection->update(['cursor' => null, 'last_synced_at' => null, 'resets' => 1]);
         $this->fed($connection);
 
         Http::fake([
             // While the bank answers, Jacob ties a new account: the cursor
             // is reset so its history comes in (connections page, bringIn).
             'sandbox.plaid.com/transactions/sync' => function () use ($connection) {
-                BankConnection::query()->whereKey($connection->id)->update(['cursor' => null, 'last_synced_at' => null]);
+                BankConnection::query()->whereKey($connection->id)->update(['cursor' => null, 'last_synced_at' => null, 'resets' => 2]);
 
                 return Http::response(['added' => [], 'modified' => [], 'removed' => [], 'has_more' => false, 'next_cursor' => 'c-next']);
             },

@@ -102,6 +102,12 @@ class Ledger
             if ($holding && $holding->currency !== $account->currency) {
                 throw new InvalidArgumentException("This is linked to {$holding->name}, kept in {$holding->currency->value}. Pick an account in {$holding->currency->value}, or unlink it first.");
             }
+            if ($entry->investment_role && $entry->investment_role->sign() * $amount < 0) {
+                throw new InvalidArgumentException("This is {$entry->investment_role->getLabel()} for {$holding->name}, so its direction stays. Unlink it there first to change it.");
+            }
+            if ($entry->loan && $entry->loan_interest > 0 && (! static::isLoanPayment($entry->loan, $amount) || $entry->loan_interest > abs($amount))) {
+                throw new InvalidArgumentException("This payment on {$holding->name} carries ".Money::format($entry->loan_interest).' of interest, so it stays a payment of at least that. Unlink it there first to change it.');
+            }
 
             $entry->update([
                 'date' => $date->toDateString(),
@@ -907,7 +913,12 @@ class Ledger
             }
 
             $before = $entry->investment;
-            $categoryId ??= $entry->envelopePostings()->whereNotNull('category_id')->value('category_id');
+            // Capital is never income or an expense, so a category it had
+            // (from a rule, say) is not kept unless picked again.
+            $categoryId ??= $role->isCapital() ? null : $entry->envelopePostings()->whereNotNull('category_id')->value('category_id');
+            if ($before && ! $before->is($investment)) {
+                Commitment::query()->where('entry_id', $entry->id)->update(['entry_id' => null]);
+            }
 
             $entry->envelopePostings()->delete();
             $entry->update(['investment_id' => $investment->id, 'investment_role' => $role, 'loan_id' => null, 'loan_interest' => 0]);
@@ -975,6 +986,7 @@ class Ledger
             }
 
             $before = $entry->investment;
+            Commitment::query()->where('entry_id', $entry->id)->update(['entry_id' => null]);
             $entry->envelopePostings()->delete();
             $entry->update(['loan_id' => $loan->id, 'loan_interest' => $interest, 'investment_id' => null, 'investment_role' => null]);
 
@@ -1074,7 +1086,7 @@ class Ledger
 
             if ($entry) {
                 $entry = static::stillThere($entry, 'valuation');
-                if ($entry->kind !== EntryKind::Revaluation || $entry->investment_id !== $investment->id) {
+                if ($entry->kind !== EntryKind::Revaluation || $entry->investment_id !== $investment->id || $entry->payee === static::SOLD) {
                     throw new InvalidArgumentException('That is not one of this investment\'s valuations.');
                 }
                 $entry->update($fields);
@@ -1116,6 +1128,8 @@ class Ledger
     public static function restate(Investment $investment): void
     {
         DB::transaction(function () use ($investment) {
+            static::placeSale($investment);
+
             $entries = Entry::query()
                 ->where('investment_id', $investment->id)
                 ->with(['postings' => fn ($q) => $q->where('bucket', Bucket::Assets)])
@@ -1147,6 +1161,58 @@ class Ledger
                 $value = (int) $entry->valuation;
             }
         });
+    }
+
+    /** The payee that marks the valuation a sale makes. */
+    public const SOLD = 'Sold';
+
+    /**
+     * Mark an investment sold on a day, or not sold with null. Whatever
+     * value is left goes to nothing at the sale (the sale price having come
+     * back as Capital returned), through a valuation of zero that stays
+     * after its last money, so proceeds that arrive after the day of sale
+     * still count.
+     */
+    public static function markSold(Investment $investment, ?CarbonInterface $date): void
+    {
+        DB::transaction(function () use ($investment, $date) {
+            $investment->update(['sold_on' => $date?->toDateString()]);
+            static::restate($investment);
+        });
+    }
+
+    /** The sale's valuation of zero, made, moved after the last money, or removed. */
+    private static function placeSale(Investment $investment): void
+    {
+        $sale = Entry::query()->where('investment_id', $investment->id)
+            ->where('kind', EntryKind::Revaluation)->where('payee', static::SOLD)->first();
+
+        if (! $investment->sold_on) {
+            if ($sale) {
+                // Straight to the database: the model's own hook would restate again.
+                Entry::query()->whereKey($sale->id)->delete();
+            }
+
+            return;
+        }
+
+        $last = Entry::query()->where('investment_id', $investment->id)
+            ->where(fn ($q) => $q->where('kind', '!=', EntryKind::Revaluation)->orWhere('payee', '!=', static::SOLD))
+            ->max('date');
+        $date = max($investment->sold_on->toDateString(), $last ? substr((string) $last, 0, 10) : '');
+
+        if (! $sale) {
+            $sale = Entry::create(['kind' => EntryKind::Revaluation, 'date' => $date, 'payee' => static::SOLD, 'valuation' => 0, 'investment_id' => $investment->id]);
+            $sale->postings()->create([
+                'envelope_id' => $investment->envelope_id,
+                'bucket' => Bucket::Assets,
+                'currency' => $investment->currency,
+                'amount' => 0,
+                'description' => 'Sold',
+            ]);
+        } elseif ($sale->date->toDateString() !== $date || $sale->valuation !== 0) {
+            $sale->update(['date' => $date, 'valuation' => 0]);
+        }
     }
 
     /**

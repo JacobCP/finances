@@ -127,6 +127,8 @@ bar, weighed against the whole flow, not the latest snag.
     app/Support/Reconciliation.php  the books against a bank or entered balance
     app/Support/Money.php           whole cents <-> "1,234.56"
     app/Support/Rate.php            an exchange rate, CAD per USD, in millionths
+    app/Support/Investments.php     an investment's value, returns (XIRR), promised
+    app/Support/Loans.php           what loans still owe; closed at zero
     app/Providers/AppServiceProvider.php  escapes email Markdown (keep it)
     app/Filament/                   admin panel resources
     app/Providers/Filament/AdminPanelProvider.php  panel config and colours

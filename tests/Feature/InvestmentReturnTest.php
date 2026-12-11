@@ -223,4 +223,45 @@ class InvestmentReturnTest extends TestCase
 
         $this->assertSame(1_100_000, Investments::value($this->property));
     }
+
+    public function test_proceeds_after_the_day_of_sale_still_count(): void
+    {
+        Ledger::recordInvestmentMoney($this->property, $this->bank, Carbon::parse('2025-01-01'), InvestmentRole::CapitalIn, 1_000_000);
+        Ledger::markSold($this->property, Carbon::parse('2026-11-01'));
+        Ledger::recordInvestmentMoney($this->property, $this->bank, Carbon::parse('2026-11-05'), InvestmentRole::CapitalReturned, 1_200_000);
+
+        $this->assertSame(0, Investments::value($this->property));
+        $r = Investments::returns($this->property->fresh(), Carbon::parse('2026-12-01'));
+        $this->assertSame(200_000, $r['profit']);
+        $this->assertSame('2026-11-05', $r['asOf']->toDateString());
+
+        // Not sold after all: the sale's valuation goes.
+        Ledger::markSold($this->property, null);
+        $this->assertSame(-200_000, Investments::value($this->property));
+    }
+
+    public function test_relinking_frees_the_commitment_it_paid(): void
+    {
+        $commitment = Commitment::create(['investment_id' => $this->property->id, 'amount' => 100_000]);
+        $entry = Ledger::recordInvestmentMoney($this->property, $this->bank, Carbon::parse('2025-01-01'), InvestmentRole::CapitalIn, 100_000, null, null, null, $commitment);
+        $other = Investment::factory()->create(['envelope_id' => $this->envelope->id]);
+
+        Ledger::linkInvestment($entry, $other, InvestmentRole::CapitalIn);
+
+        $this->assertTrue($commitment->fresh()->isPromised());
+    }
+
+    public function test_capital_does_not_keep_an_income_category_and_its_direction_stays(): void
+    {
+        $other = Category::factory()->income()->create();
+        $deposit = Ledger::recordTransaction($this->bank, Carbon::parse('2025-01-01'), 'Deposit', 100_000, [
+            ['envelope_id' => $this->envelope->id, 'amount' => 100_000, 'category_id' => $other->id],
+        ]);
+
+        Ledger::linkInvestment($deposit, $this->property, InvestmentRole::CapitalReturned);
+        $this->assertSame(0, Maaser::incomes()->count());
+
+        $this->expectException(InvalidArgumentException::class);
+        Ledger::updateTransaction($deposit, $this->bank, Carbon::parse('2025-01-01'), 'Deposit', -100_000);
+    }
 }

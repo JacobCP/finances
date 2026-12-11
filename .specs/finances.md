@@ -322,6 +322,58 @@ Done:
   (one income, or Set aside all). Due is never below zero. Investments'
   ma'aser (earnings, due, taken) is part 5's, reading `Maaser::figure` and
   `taken` for the investment's income entries.
+- **Part 5 of the order, investments and loans (December 2026):**
+  `/investments` (held and sold, filtered by group with `?group=`, totals
+  per currency; groups are added and deleted there) and
+  `/investments/{id}`; `/loans` (open and closed) and `/loans/{id}`;
+  `?investment=` on `/loans` opens a mortgage form for it. An investment
+  (`investments`: one envelope, one currency, unique name) counts as its
+  envelope's Assets and a loan as its Loans, each the sum of postings in
+  that bucket on entries carrying `entries.investment_id` or `loan_id`
+  (`App\Support\Investments::value`, `App\Support\Loans::balance`;
+  `Balances::envelopeHoldings` per envelope). Loans postings are positive
+  for money lent ("lent") and negative for money owed ("owed"). A
+  transaction is linked through `Ledger::linkInvestment` (role in
+  `entries.investment_role`: Capital in, Capital returned, Income,
+  Expense) or `Ledger::linkLoan` (`entries.loan_interest`: the interest
+  part of a payment, kept in Cash with its own category); linking moves
+  its whole Cash side to the holding's envelope, and capital or principal
+  adds one Assets or Loans posting written from the account side
+  (`writeHoldingSide`), so editing it, or the bank changing it, keeps
+  them in step; its direction can't be flipped while linked.
+  `recordInvestmentMoney` / `recordLoanMoney` make the transaction and
+  link it; `unlink` takes the value back and leaves the Cash. Linked
+  transactions are not combined or matched as transfers. A valuation is an
+  entry of kind `revaluation` (`entries.valuation` is the value entered;
+  its one Assets posting is the change since the value before, worked out
+  again in place by `Ledger::restate` whenever anything about the
+  investment changes, so ma'aser set aside for it stays tied). With an
+  income category it is income for ma'aser (`Posting::income()` now
+  includes revaluations; `Ledger::currencyOf` handles them). Openings for
+  an investment or loan are `Ledger::setHoldingOpening`; for returns an
+  opening counts as money put in on its date, never as profit. Selling
+  (`Ledger::markSold`) keeps a zero valuation with payee `Ledger::SOLD`
+  after the last money, so late proceeds still count. Returns
+  (`Investments::returns`): profit, % of put in and XIRR, each split into
+  cash flow and appreciation (the cash-flow XIRR holds the value at what
+  is still in; appreciation is the rest), with the lines. Commitments
+  (`commitments`) are promised until a capital-in payment is tied to them
+  or they are marked settled; `Investments::promised()` gives per envelope
+  and currency, and the envelope page shows available = Cash − promised.
+  A loan taken can link to an investment (`loans.investment_id`), which
+  then shows what it owes and equity. `Investments::maaser` gives an
+  investment's earnings with due, taken and still to take. `/envelopes`
+  has Assets and Loans columns on wide screens once any envelope has
+  them; an envelope's page shows both. Deleting an investment or loan is
+  refused while transactions are linked. Fixed from part 4's review:
+  decimal commas ("84,20", "1.234,56") in `Money::parse`; a transaction
+  deleted while its form was open now says so (`stillThere` in
+  `updateTransaction`); a feed reset made during a sync survives it
+  (`bank_connections.resets`) and a sync is queued again; account names
+  are unique ignoring case and spaces (two that shared a name before can
+  still be saved until renamed); a rule's words are trimmed before the
+  two-letter check; an envelope with rules, investments or loans is not
+  deleted, and says why.
 
 The look (AGENTS.md's design direction) is set before step 6's screens are
 built, and checked on each screen after.

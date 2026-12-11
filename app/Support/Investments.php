@@ -71,7 +71,11 @@ class Investments
     {
         $today = Carbon::parse(($today ?? now(config('finances.timezone')))->toDateString());
         $sold = $investment->sold_on !== null && $investment->sold_on->lte($today);
-        $asOf = $sold ? Carbon::parse($investment->sold_on->toDateString()) : $today;
+        // Once sold, the return runs to the sale's valuation, which stays
+        // after any proceeds that came in after the day of sale.
+        $saleDate = $sold ? Entry::query()->where('investment_id', $investment->id)
+            ->where('kind', EntryKind::Revaluation)->where('payee', Ledger::SOLD)->max('date') : null;
+        $asOf = $sold ? Carbon::parse(max($investment->sold_on->toDateString(), $saleDate ? substr((string) $saleDate, 0, 10) : '')) : $today;
 
         $entries = Entry::query()
             ->where('investment_id', $investment->id)
@@ -98,7 +102,7 @@ class Investments
             }
 
             if ($entry->kind === EntryKind::Revaluation) {
-                $lines->push(['entry' => $entry, 'what' => 'Change in value', 'amount' => (int) $entry->postings->sum('amount')]);
+                $lines->push(['entry' => $entry, 'what' => $entry->payee === Ledger::SOLD ? 'What was left of its value, at the sale' : 'Change in value', 'amount' => (int) $entry->postings->sum('amount')]);
 
                 continue;
             }

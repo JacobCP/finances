@@ -76,6 +76,7 @@ new #[Title('Investments · Finances')] class extends Component {
             }],
             'opening_date' => ['required', 'date'],
             'standing' => ['required', Rule::enum(Standing::class)],
+            'group_name' => ['required', 'string', 'max:100', new UniqueName('investment_groups', 'There is already a group by that name.')],
         ];
     }
 
@@ -101,7 +102,7 @@ new #[Title('Investments · Finances')] class extends Component {
     public function add(): void
     {
         $this->name = Name::clean($this->name);
-        $this->validate();
+        $this->validate(array_diff_key($this->rules(), ['group_name' => true]));
 
         $investment = DB::transaction(function () {
             $investment = Investment::create([
@@ -123,9 +124,7 @@ new #[Title('Investments · Finances')] class extends Component {
     public function addGroup(): void
     {
         $this->group_name = Name::clean($this->group_name);
-        $this->validateOnly('group_name', [
-            'group_name' => ['required', 'string', 'max:100', new UniqueName('investment_groups', 'There is already a group by that name.')],
-        ]);
+        $this->validateOnly('group_name', array_intersect_key($this->rules(), array_flip(['group_name'])));
 
         $group = InvestmentGroup::create(['name' => $this->group_name]);
         $this->reset('group_name');

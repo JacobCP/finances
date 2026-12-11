@@ -99,7 +99,9 @@ new class extends Component {
             $this->amount = $accountSide ? Money::input(abs($total)) : '';
             $sign = $total > 0 ? 1 : -1;
 
-            foreach ($entry->postings->whereNotNull('envelope_id') as $posting) {
+            // Cash only: an investment's or loan's Assets or Loans posting is
+            // written again from the account side, never a split.
+            foreach ($entry->postings->whereNotNull('envelope_id')->where('bucket', \App\Enums\Bucket::Cash) as $posting) {
                 $this->splits[] = [
                     'envelope_id' => $posting->envelope_id,
                     'amount' => Money::input($sign * $posting->amount),

@@ -89,6 +89,34 @@ new class extends Component {
     #[On('ledger-changed')]
     public function refresh(): void {}
 
+    /**
+     * Every form's rules; each action validates its own fields.
+     *
+     * @return array<string, mixed>
+     */
+    public function rules(): array
+    {
+        return [
+            'kind' => ['required', 'in:payment,more'],
+            'account_id' => ['required', Rule::exists('accounts', 'id')->where('currency', $this->loan->currency)],
+            'amount' => ['required', $this->amountRule('Type the amount above zero, such as 500.')],
+            'interest' => ['nullable', $this->amountRule('Type the interest part as an amount, such as 40, or leave it blank.', zero: true)],
+            'interest_category_id' => ['nullable', 'exists:categories,id'],
+            'date' => ['required', 'date'],
+            'payee' => ['nullable', 'string', 'max:255'],
+            'link_entry_id' => ['required', 'exists:entries,id'],
+            'link_interest' => ['nullable', $this->amountRule('Type the interest part as an amount, such as 40, or leave it blank.', zero: true)],
+            'link_category_id' => ['nullable', 'exists:categories,id'],
+            'name' => ['required', 'string', 'max:100'],
+            'envelope_id' => ['required', 'exists:envelopes,id'],
+            'investment_id' => ['nullable', Rule::exists('investments', 'id')->where('currency', $this->loan->currency)],
+            'standing' => ['required', Rule::enum(Standing::class)],
+            'notes' => ['nullable', 'string', 'max:5000'],
+            'opening' => ['nullable', $this->amountRule('Type what was still owed, such as 186,400, or leave it blank.', zero: true)],
+            'opening_date' => ['required', 'date'],
+        ];
+    }
+
     /** @return array<string, string> */
     public function messages(): array
     {
@@ -133,15 +161,7 @@ new class extends Component {
     public function record(): void
     {
         $this->said = null;
-        $this->validate([
-            'kind' => ['required', 'in:payment,more'],
-            'account_id' => ['required', Rule::exists('accounts', 'id')->where('currency', $this->loan->currency)],
-            'amount' => ['required', $this->amountRule('Type the amount above zero, such as 500.')],
-            'interest' => ['nullable', $this->amountRule('Type the interest part as an amount, such as 40, or leave it blank.', zero: true)],
-            'interest_category_id' => ['nullable', 'exists:categories,id'],
-            'date' => ['required', 'date'],
-            'payee' => ['nullable', 'string', 'max:255'],
-        ]);
+        $this->validate(array_intersect_key($this->rules(), array_flip(['kind', 'account_id', 'amount', 'interest', 'interest_category_id', 'date', 'payee'])));
 
         $amount = Money::parse($this->amount);
         // A payment on a loan given is money in; on a loan taken, money out.
@@ -166,11 +186,7 @@ new class extends Component {
     public function link(): void
     {
         $this->said = null;
-        $this->validate([
-            'link_entry_id' => ['required', 'exists:entries,id'],
-            'link_interest' => ['nullable', $this->amountRule('Type the interest part as an amount, such as 40, or leave it blank.', zero: true)],
-            'link_category_id' => ['nullable', 'exists:categories,id'],
-        ]);
+        $this->validate(array_intersect_key($this->rules(), array_flip(['link_entry_id', 'link_interest', 'link_category_id'])));
 
         try {
             Ledger::linkLoan(Entry::findOrFail($this->link_entry_id), $this->loan, Money::parse($this->link_interest) ?? 0,
@@ -207,15 +223,7 @@ new class extends Component {
     {
         $this->said = null;
         $this->name = Name::clean($this->name);
-        $this->validate([
-            'name' => ['required', 'string', 'max:100'],
-            'envelope_id' => ['required', 'exists:envelopes,id'],
-            'investment_id' => ['nullable', Rule::exists('investments', 'id')->where('currency', $this->loan->currency)],
-            'standing' => ['required', Rule::enum(Standing::class)],
-            'notes' => ['nullable', 'string', 'max:5000'],
-            'opening' => ['nullable', $this->amountRule('Type what was still owed, such as 186,400, or leave it blank.', zero: true)],
-            'opening_date' => ['required', 'date'],
-        ]);
+        $this->validate(array_intersect_key($this->rules(), array_flip(['name', 'envelope_id', 'investment_id', 'standing', 'notes', 'opening', 'opening_date'])));
 
         DB::transaction(function () {
             $this->loan->update([
