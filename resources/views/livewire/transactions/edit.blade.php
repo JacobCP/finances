@@ -59,6 +59,12 @@ new class extends Component {
             return;
         }
 
+        if ($entry?->exists && $entry->kind === EntryKind::Transfer) {
+            $this->redirectRoute('transfers.show', $entry, navigate: true);
+
+            return;
+        }
+
         if ($entry?->exists) {
             $this->entry = $entry->load('postings.tags', 'attachments');
             $this->date = $entry->date->toDateString();
@@ -180,7 +186,7 @@ new class extends Component {
 
     public function save(): void
     {
-        if ($this->entry && $this->entry->kind !== EntryKind::Transaction) {
+        if ($this->entry && ! $this->entry->kind->isPlacedLikeATransaction()) {
             return;
         }
 
@@ -271,7 +277,7 @@ new class extends Component {
 
     public function delete(): void
     {
-        if (! $this->entry || $this->entry->kind !== EntryKind::Transaction) {
+        if (! $this->entry || ! $this->entry->kind->isPlacedLikeATransaction()) {
             return;
         }
 
@@ -282,7 +288,7 @@ new class extends Component {
 
     public function updatedUpload(): void
     {
-        if (! $this->entry || $this->entry->kind !== EntryKind::Transaction) {
+        if (! $this->entry || ! $this->entry->kind->isPlacedLikeATransaction()) {
             return;
         }
 
@@ -318,6 +324,26 @@ new class extends Component {
         $this->entry->load('attachments');
     }
 
+    /** Pair this transaction with its other side as a transfer, then open it. */
+    public function matchWith(int $id): void
+    {
+        $other = Entry::query()->find($id);
+        if (! $this->entry || ! $other) {
+            return;
+        }
+
+        try {
+            $transfer = Ledger::matchTransfer($this->entry, $other);
+        } catch (InvalidArgumentException $error) {
+            $this->addError('match', $error->getMessage());
+
+            return;
+        }
+
+        $this->dispatch('ledger-changed');
+        $this->redirectRoute('transfers.show', $transfer, navigate: true);
+    }
+
     public function rendering($view): void
     {
         $view->title(($this->entry ? ($this->entry->payee ?? $this->entry->kind->getLabel()) : 'New transaction').' · Finances');
@@ -344,7 +370,10 @@ new class extends Component {
             'tags' => Tag::query()->orderBy('name')->get(),
             'left' => $blankSplits > 0 ? 0 : abs($total) - $placed,
             'currency' => Account::query()->whereKey($this->account_id)->first()?->currency?->value,
-            'readOnly' => $this->entry && $this->entry->kind !== EntryKind::Transaction,
+            'readOnly' => $this->entry && ! $this->entry->kind->isPlacedLikeATransaction(),
+            'candidates' => $this->entry?->kind === EntryKind::Transaction && $this->entry->combined_id === null
+                ? \App\Support\Transfers::candidatesFor($this->entry)
+                : collect(),
         ];
     }
 }; ?>
@@ -405,7 +434,11 @@ new class extends Component {
             @if ($entry?->combined_id)
             <section aria-labelledby="splits-heading" class="rounded-md border border-rule bg-surface px-4 py-3">
                 <h2 id="splits-heading" class="mb-1">Envelopes</h2>
-                <p class="text-sm text-slate">This is part of <a href="{{ route('combined.show', $entry->combined_id) }}" class="underline underline-offset-2 hover:text-ink" wire:navigate>{{ $entry->combinedLine?->payee ?? 'a combined line' }}</a>, which places it. Take it out there to place it on its own.</p>
+                @if ($entry->combinedLine?->kind === EntryKind::Transfer)
+                    <p class="text-sm text-slate">This is one side of <a href="{{ route('transfers.show', $entry->combined_id) }}" class="underline underline-offset-2 hover:text-ink" wire:navigate>a transfer, {{ $entry->combinedLine->payee }}</a>, which leaves the envelopes as they were. Unmatch it there to place it on its own.</p>
+                @else
+                    <p class="text-sm text-slate">This is part of <a href="{{ route('combined.show', $entry->combined_id) }}" class="underline underline-offset-2 hover:text-ink" wire:navigate>{{ $entry->combinedLine?->payee ?? 'a combined line' }}</a>, which places it. Take it out there to place it on its own.</p>
+                @endif
             </section>
             @else
             <section aria-labelledby="splits-heading">
@@ -508,6 +541,27 @@ new class extends Component {
             </label>
             <div wire:loading wire:target="upload" class="mt-1 text-xs text-slate">Linking the file…</div>
             @error('upload')
+                <p class="mt-1 text-sm text-alert" role="alert">{{ $message }}</p>
+            @enderror
+        </section>
+    @endif
+
+    @if ($candidates->isNotEmpty())
+        <section aria-labelledby="match-heading">
+            <h2 id="match-heading" class="mb-1">A transfer?</h2>
+            <p class="mb-2.5 text-sm text-slate">If this moved money between two of your accounts, match it with the other side. Neither then touches an envelope, unless you add a move.</p>
+            <ul class="overflow-hidden rounded-md border border-rule bg-surface" aria-label="Possible other sides">
+                @foreach ($candidates as $candidate)
+                    @php($other = $candidate->postings->whereNotNull('account_id')->first())
+                    <li class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-rule px-3.5 py-2 last:border-b-0" wire:key="candidate-{{ $candidate->id }}">
+                        <span class="figure text-slate">{{ $candidate->date->format('M j') }}</span>
+                        <span class="min-w-0 flex-1 truncate">{{ $other->account->name }} · {{ $candidate->payee ?? 'No payee' }}</span>
+                        <x-money :cents="$other->amount" :currency="$other->currency" :tone="false" />
+                        <flux:button size="sm" wire:click="matchWith({{ $candidate->id }})">Match</flux:button>
+                    </li>
+                @endforeach
+            </ul>
+            @error('match')
                 <p class="mt-1 text-sm text-alert" role="alert">{{ $message }}</p>
             @enderror
         </section>

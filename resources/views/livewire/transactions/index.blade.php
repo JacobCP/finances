@@ -43,12 +43,12 @@ new #[Title('Transactions · Finances')] class extends Component {
                 ->when($this->entity !== '', fn ($q) => $q->whereHas('account', fn ($a) => $a->where('entity_id', (int) $this->entity)));
         };
 
-        // A combined line shows once, in place of its originals.
+        // A combined line or a transfer shows once, in place of its originals.
         $entries = Entry::query()
             ->whereNull('combined_id')
             ->where(fn ($query) => $query
                 ->whereHas('postings', $onAccount)
-                ->orWhere(fn ($line) => $line->where('kind', EntryKind::Combined)->whereHas('originals.postings', $onAccount)))
+                ->orWhere(fn ($line) => $line->whereIn('kind', [EntryKind::Combined, EntryKind::Transfer])->whereHas('originals.postings', $onAccount)))
             ->when(trim($this->search) !== '', function ($query) {
                 // lower() on both sides: Postgres compares LIKE by case.
                 $like = '%'.mb_strtolower(trim($this->search)).'%';
@@ -113,6 +113,29 @@ new #[Title('Transactions · Finances')] class extends Component {
                 </thead>
                 <tbody>
                     @foreach ($entries as $entry)
+                        @if ($entry->kind === EntryKind::Transfer)
+                            @php($sides = $entry->originals->flatMap->postings->whereNotNull('account_id')->sortBy('amount'))
+                            @php($fee = (int) $sides->sum('amount') - (int) $entry->postings->whereNotNull('envelope_id')->sum('amount'))
+                            @php($move = $entry->postings->where('description', \App\Support\Ledger::MOVE)->sortBy('amount'))
+                            <tr class="border-b border-rule last:border-b-0 hover:bg-surface-2" wire:key="entry-{{ $entry->id }}">
+                                <td class="figure whitespace-nowrap px-3.5 py-2 text-slate">{{ $entry->date->format('M j') }}</td>
+                                <td class="px-3.5 py-2">
+                                    <a href="{{ route('transfers.show', $entry) }}" class="hover:underline" wire:navigate>{{ $entry->payee ?? 'Transfer' }}</a>
+                                    <span class="block text-xs text-slate">Transfer</span>
+                                </td>
+                                <td class="hidden px-3.5 py-2 text-slate desk:table-cell">{{ $sides->pluck('account.name')->join(' → ') }}</td>
+                                <td class="hidden px-3.5 py-2 text-slate desk:table-cell">
+                                    @if ($move->count() === 2)
+                                        {{ $move->first()->envelope->name }} → {{ $move->last()->envelope->name }}
+                                    @endif
+                                    @if ($fee !== 0)
+                                        <span class="text-flag">{{ \App\Support\Money::format(abs($fee)) }} difference to place</span>
+                                    @endif
+                                </td>
+                                <td class="px-3.5 py-2 text-right"><x-money :cents="(int) $sides->map(fn ($p) => abs($p->amount))->min()" :currency="$sides->first()?->currency" :tone="false" /></td>
+                            </tr>
+                            @continue
+                        @endif
                         @if ($entry->kind === EntryKind::Combined)
                             @php($sides = $entry->originals->flatMap->postings->whereNotNull('account_id'))
                             @php($left = (int) $sides->sum('amount') - (int) $entry->postings->whereNotNull('envelope_id')->sum('amount'))
@@ -143,7 +166,7 @@ new #[Title('Transactions · Finances')] class extends Component {
                             <td class="figure whitespace-nowrap px-3.5 py-2 text-slate">{{ $entry->date->format('M j') }}</td>
                             <td class="px-3.5 py-2">
                                 <a href="{{ route('transactions.show', $entry) }}" class="hover:underline" wire:navigate>{{ $entry->kind === EntryKind::Opening ? 'Opening balance' : ($entry->payee ?? 'No payee') }}</a>
-                                <span class="block text-xs text-slate desk:hidden">{{ $side->account->name }}@if ($entry->kind === EntryKind::Transaction) · @include('partials.placed', ['entry' => $entry])@endif</span>
+                                <span class="block text-xs text-slate desk:hidden">{{ $side->account->name }}@if ($entry->kind->isPlacedLikeATransaction()) · @include('partials.placed', ['entry' => $entry])@endif</span>
                             </td>
                             <td class="hidden px-3.5 py-2 text-slate desk:table-cell">{{ $side->account->name }}</td>
                             <td class="hidden px-3.5 py-2 text-slate desk:table-cell">@include('partials.placed', ['entry' => $entry])</td>

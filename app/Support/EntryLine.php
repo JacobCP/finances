@@ -7,7 +7,6 @@ use App\Models\Account;
 use App\Models\Envelope;
 use App\Models\Posting;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Str;
 
 /**
  * Reads a line typed in the command bar: `84.20 Kroger Month Money`.
@@ -51,11 +50,16 @@ class EntryLine
         $amount = $sign * abs($amount);
 
         $envelope = null;
-        $envelopes = Envelope::query()->get()->keyBy(fn (Envelope $e) => Str::lower($e->name));
+        // Grouped, not keyed: two names that differ only by case would
+        // otherwise leave one of them silently unreachable.
+        $envelopes = Envelope::query()->orderBy('id')->get()->groupBy(fn (Envelope $e) => Name::key($e->name));
         for ($take = count($words); $take >= 1; $take--) {
-            $name = Str::lower(implode(' ', array_slice($words, -$take)));
+            $name = Name::key(implode(' ', array_slice($words, -$take)));
             if ($envelopes->has($name)) {
-                $envelope = $envelopes[$name];
+                if ($envelopes[$name]->count() > 1) {
+                    return "Two envelopes are called {$envelopes[$name]->first()->name}. Rename one under Envelopes, then type the line again.";
+                }
+                $envelope = $envelopes[$name]->first();
                 $words = array_slice($words, 0, -$take);
                 break;
             }
@@ -89,14 +93,14 @@ class EntryLine
         $names = collect();
         foreach ($accounts as $account) {
             foreach ([$account->name, $account->name.' '.$account->currency->value] as $name) {
-                $key = Str::lower($name);
+                $key = Name::key($name);
                 $names[$key] = ($names[$key] ?? collect())->push($account);
             }
         }
 
         for ($length = count($words); $length >= 1; $length--) {
             for ($start = 0; $start + $length <= count($words); $start++) {
-                $key = Str::lower(implode(' ', array_slice($words, $start, $length)));
+                $key = Name::key(implode(' ', array_slice($words, $start, $length)));
                 if (! $names->has($key)) {
                     continue;
                 }

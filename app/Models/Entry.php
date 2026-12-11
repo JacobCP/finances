@@ -49,12 +49,17 @@ class Entry extends Model
             $line = Entry::find($entry->combined_id);
             if ($line && ! $line->originals()->exists()) {
                 $line->delete();
+            } elseif ($line && $line->kind === EntryKind::Transfer) {
+                // A transfer is two sides; with one gone it is no transfer.
+                $line->originals()->update(['combined_id' => null]);
+                $line->delete();
             }
         });
     }
 
     /**
-     * Transactions and combined lines that still wait for an envelope: what
+     * Transactions, corrections, combined lines and transfers that still wait
+     * for an envelope: what
      * the account side moved differs from what the envelope side placed. An
      * original inside a combined line never waits by itself; its line does.
      *
@@ -64,12 +69,12 @@ class Entry extends Model
     {
         $query->whereNull('combined_id')
             ->where(fn (Builder $q) => $q
-                ->where(fn (Builder $t) => $t->where('kind', EntryKind::Transaction)->whereRaw(
+                ->where(fn (Builder $t) => $t->whereIn('kind', [EntryKind::Transaction, EntryKind::Correction])->whereRaw(
                     '(select coalesce(sum(p.amount), 0) from postings p where p.entry_id = entries.id and p.account_id is not null)'
                     .' <> (select coalesce(sum(p.amount), 0) from postings p where p.entry_id = entries.id and p.envelope_id is not null and p.bucket = ?)',
                     ['cash'],
                 ))
-                ->orWhere(fn (Builder $c) => $c->where('kind', EntryKind::Combined)->whereRaw(
+                ->orWhere(fn (Builder $c) => $c->whereIn('kind', [EntryKind::Combined, EntryKind::Transfer])->whereRaw(
                     '(select coalesce(sum(p.amount), 0) from postings p join entries o on o.id = p.entry_id where o.combined_id = entries.id and p.account_id is not null)'
                     .' <> (select coalesce(sum(p.amount), 0) from postings p where p.entry_id = entries.id and p.envelope_id is not null and p.bucket = ?)',
                     ['cash'],
@@ -131,7 +136,7 @@ class Entry extends Model
 
         $postings = $this->relationLoaded('postings') ? $this->postings : $this->postings()->get();
 
-        $real = $this->kind === EntryKind::Combined
+        $real = $this->kind->holdsOriginals()
             ? $this->realAmount()
             : (int) $postings->whereNotNull('account_id')->sum('amount');
 
@@ -140,11 +145,12 @@ class Entry extends Model
 
     /**
      * What the account side moved: this entry's own, or for a combined line
-     * the sum of its originals'.
+     * or a transfer the sum of its originals'. A transfer's sum is any fee:
+     * zero when the two sides are equal.
      */
     public function realAmount(): int
     {
-        if ($this->kind !== EntryKind::Combined) {
+        if (! $this->kind->holdsOriginals()) {
             $postings = $this->relationLoaded('postings') ? $this->postings : $this->postings()->get();
 
             return (int) $postings->whereNotNull('account_id')->sum('amount');

@@ -28,11 +28,11 @@ new #[Title('Categories · Finances')] class extends Component {
         return [
             'name' => [
                 'required', 'string', 'max:100',
-                Rule::unique('categories', 'name')->where(fn ($q) => $this->parent_id ? $q->where('parent_id', $this->parent_id) : $q->whereNull('parent_id')),
+                new \App\Rules\UniqueName('categories', 'That category is already there.', scope: fn ($q) => $this->parent_id ? $q->where('parent_id', $this->parent_id) : $q->whereNull('parent_id')),
             ],
             'kind' => ['required', Rule::enum(CategoryKind::class)],
             'parent_id' => ['nullable', Rule::exists('categories', 'id')->whereNull('parent_id')],
-            'tag' => ['required', 'string', 'max:60', 'unique:tags,name'],
+            'tag' => ['required', 'string', 'max:60', new \App\Rules\UniqueName('tags', 'That tag is already there.')],
         ];
     }
 
@@ -52,6 +52,7 @@ new #[Title('Categories · Finances')] class extends Component {
 
     public function addCategory(): void
     {
+        $this->name = \App\Support\Name::clean($this->name);
         $this->validate(array_intersect_key($this->rules(), array_flip(['name', 'kind', 'parent_id'])));
 
         // A subcategory is the same kind as the category it sits under.
@@ -81,6 +82,7 @@ new #[Title('Categories · Finances')] class extends Component {
 
     public function addTag(): void
     {
+        $this->tag = \App\Support\Name::clean($this->tag);
         $this->validate(array_intersect_key($this->rules(), array_flip(['tag'])));
 
         Tag::create(['name' => trim($this->tag)]);

@@ -68,7 +68,7 @@ class Ledger
         array $splits = [],
         ?string $notes = null,
     ): Entry {
-        if ($entry->kind !== EntryKind::Transaction) {
+        if (! $entry->kind->isPlacedLikeATransaction()) {
             throw new InvalidArgumentException('Only a transaction is edited this way.');
         }
 
@@ -104,8 +104,8 @@ class Ledger
      */
     public static function place(Entry $entry, int $envelopeId, ?int $categoryId = null, ?string $payee = null): Entry
     {
-        if (! in_array($entry->kind, [EntryKind::Transaction, EntryKind::Combined], true) || $entry->combined_id !== null) {
-            throw new InvalidArgumentException('Only a transaction or a combined line is placed.');
+        if (! ($entry->kind->isPlacedLikeATransaction() || $entry->kind->holdsOriginals()) || $entry->combined_id !== null) {
+            throw new InvalidArgumentException('Only a transaction, a correction, a combined line or a transfer is placed.');
         }
 
         return DB::transaction(function () use ($entry, $envelopeId, $categoryId, $payee) {
@@ -249,7 +249,7 @@ class Ledger
      */
     public static function deleteTransaction(Entry $entry): void
     {
-        if ($entry->kind !== EntryKind::Transaction) {
+        if (! $entry->kind->isPlacedLikeATransaction()) {
             throw new InvalidArgumentException('Only a transaction is deleted this way.');
         }
 
@@ -265,6 +265,15 @@ class Ledger
 
     private static function afterLosingAnOriginal(Entry $line): void
     {
+        // A transfer with one side gone is no transfer: the side left goes
+        // back to waiting on its own.
+        if ($line->kind === EntryKind::Transfer) {
+            $line->originals()->update(['combined_id' => null]);
+            $line->delete();
+
+            return;
+        }
+
         if (! $line->originals()->exists()) {
             $line->delete();
 
@@ -274,10 +283,174 @@ class Ledger
         $line->envelopePostings()->delete();
     }
 
+    /**
+     * Pair two bank transactions between Jacob's own accounts as one
+     * transfer: money out of one account, money into another, in one
+     * currency. Neither keeps an envelope side of its own: equal amounts
+     * need none, since Cash in envelopes is unchanged when money only moves
+     * between accounts. A difference (a fee) waits in review on the
+     * transfer. An envelope move can be made at the same time: the smaller
+     * of the two amounts leaves one envelope for another.
+     */
+    public static function matchTransfer(Entry $first, Entry $second, ?int $fromEnvelopeId = null, ?int $toEnvelopeId = null): Entry
+    {
+        [$out, $in] = static::transferSides($first, $second);
+
+        return DB::transaction(function () use ($out, $in, $fromEnvelopeId, $toEnvelopeId) {
+            $outSide = $out->accountPostings()->with('account')->first();
+            $inSide = $in->accountPostings()->with('account')->first();
+
+            $transfer = Entry::create([
+                'kind' => EntryKind::Transfer,
+                'date' => max($out->date->toDateString(), $in->date->toDateString()),
+                'payee' => $outSide->account->name.' to '.$inSide->account->name,
+            ]);
+
+            $ids = [$out->id, $in->id];
+            Entry::query()->whereIn('id', $ids)->update(['combined_id' => $transfer->id]);
+            // What each side had placed is replaced by the transfer: money
+            // moving between accounts leaves the envelopes as they were.
+            Posting::query()->whereIn('entry_id', $ids)->whereNotNull('envelope_id')->delete();
+
+            static::writeMove($transfer, $outSide->currency, min(abs($outSide->amount), abs($inSide->amount)), $fromEnvelopeId, $toEnvelopeId);
+
+            return $transfer->refresh();
+        });
+    }
+
+    /** Replace the envelope move made with a transfer, or take it off with nulls. */
+    public static function updateTransferMove(Entry $transfer, ?int $fromEnvelopeId, ?int $toEnvelopeId): Entry
+    {
+        if ($transfer->kind !== EntryKind::Transfer) {
+            throw new InvalidArgumentException('Only a transfer carries a move this way.');
+        }
+
+        return DB::transaction(function () use ($transfer, $fromEnvelopeId, $toEnvelopeId) {
+            $sides = Posting::query()->whereIn('entry_id', $transfer->originals()->select('id'))->whereNotNull('account_id')->get();
+            $currency = $sides->first()->currency;
+
+            // The fee's placement stays; only the move is replaced.
+            $transfer->envelopePostings()->where('description', static::MOVE)->delete();
+            static::writeMove($transfer, $currency, (int) $sides->map(fn (Posting $p) => abs($p->amount))->min(), $fromEnvelopeId, $toEnvelopeId);
+
+            return $transfer->refresh();
+        });
+    }
+
+    /** Take a transfer apart; each side waits in review on its own again. */
+    public static function unmatch(Entry $transfer): void
+    {
+        if ($transfer->kind !== EntryKind::Transfer) {
+            throw new InvalidArgumentException('Only a transfer is unmatched.');
+        }
+
+        DB::transaction(function () use ($transfer) {
+            $transfer->originals()->update(['combined_id' => null]);
+            $transfer->delete();
+        });
+    }
+
+    /**
+     * The two sides of a would-be transfer, money out first, or why they
+     * are not one.
+     *
+     * @return array{0: Entry, 1: Entry}
+     */
+    public static function transferSides(Entry $first, Entry $second): array
+    {
+        foreach ([$first, $second] as $entry) {
+            if ($entry->kind !== EntryKind::Transaction || $entry->combined_id !== null) {
+                throw new InvalidArgumentException('Only bank transactions not already in a line or a transfer can be matched.');
+            }
+        }
+        if ($first->is($second)) {
+            throw new InvalidArgumentException('Pick two different transactions.');
+        }
+
+        $a = $first->accountPostings()->first();
+        $b = $second->accountPostings()->first();
+        if (! $a || ! $b) {
+            throw new InvalidArgumentException('Both sides need an account.');
+        }
+        if ($a->account_id === $b->account_id) {
+            throw new InvalidArgumentException('A transfer is between two different accounts.');
+        }
+        if ($a->currency !== $b->currency) {
+            throw new InvalidArgumentException('A transfer stays in one currency. Money between CAD and USD accounts stays as two transactions, each placed.');
+        }
+        if ($a->amount * $b->amount >= 0) {
+            throw new InvalidArgumentException('A transfer is money out of one account and into the other.');
+        }
+
+        return $a->amount < 0 ? [$first, $second] : [$second, $first];
+    }
+
+    /** The description that marks the two postings of a transfer's envelope move. */
+    public const MOVE = 'Moved with the transfer';
+
+    private static function writeMove(Entry $transfer, Currency $currency, int $amount, ?int $fromEnvelopeId, ?int $toEnvelopeId): void
+    {
+        if (! $fromEnvelopeId || ! $toEnvelopeId || $fromEnvelopeId === $toEnvelopeId || $amount === 0) {
+            return;
+        }
+
+        foreach ([[$fromEnvelopeId, -$amount], [$toEnvelopeId, $amount]] as [$envelopeId, $part]) {
+            $transfer->postings()->create([
+                'envelope_id' => $envelopeId,
+                'bucket' => Bucket::Cash,
+                'currency' => $currency,
+                'amount' => $part,
+                'description' => static::MOVE,
+            ]);
+        }
+    }
+
+    /**
+     * Fix a difference between the books and a bank or entered balance: a
+     * correction entry on the account, dated that day, with a note saying
+     * why. With an envelope it is placed there at once; without one it
+     * waits in review like any transaction. It is never income.
+     */
+    public static function correct(Account $account, CarbonInterface $date, int $difference, string $note, ?int $envelopeId = null): Entry
+    {
+        if ($difference === 0) {
+            throw new InvalidArgumentException('There is no difference to correct.');
+        }
+
+        return DB::transaction(function () use ($account, $date, $difference, $note, $envelopeId) {
+            $entry = Entry::create([
+                'kind' => EntryKind::Correction,
+                'date' => $date->toDateString(),
+                'payee' => 'Correction',
+                'notes' => $note,
+            ]);
+
+            static::writeSides($entry, $account, $difference, $envelopeId ? [['envelope_id' => $envelopeId, 'amount' => $difference]] : []);
+
+            return $entry;
+        });
+    }
+
+    /**
+     * The bank changed a transaction it had sent: its date, payee or amount.
+     * The account side follows the bank; the envelope side stays as Jacob
+     * placed it, so a changed amount waits in review for the difference.
+     */
+    public static function followBank(Entry $entry, CarbonInterface $date, ?string $payee, int $amount): void
+    {
+        DB::transaction(function () use ($entry, $date, $payee, $amount) {
+            $entry->update(['date' => $date->toDateString(), 'payee' => $payee ?? $entry->payee]);
+            $side = $entry->accountPostings()->first();
+            // Inside a line or a transfer, the line then waits for the
+            // difference the same way.
+            $side?->update(['amount' => $amount]);
+        });
+    }
+
     /** The currency an entry's money is in: its account side, or its originals'. */
     public static function currencyOf(Entry $entry): Currency
     {
-        $posting = $entry->kind === EntryKind::Combined
+        $posting = $entry->kind->holdsOriginals()
             ? Posting::query()->whereIn('entry_id', $entry->originals()->select('id'))->whereNotNull('account_id')->first()
             : $entry->postings()->whereNotNull('account_id')->first();
 

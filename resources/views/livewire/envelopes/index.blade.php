@@ -50,7 +50,7 @@ new #[Title('Envelopes · Finances')] class extends Component {
         };
 
         return [
-            'name' => ['required', 'string', 'max:100', 'unique:envelopes,name'],
+            'name' => ['required', 'string', 'max:100', new \App\Rules\UniqueName('envelopes', 'There is already an envelope by that name. Pick another.')],
             'standing' => ['required', Rule::enum(Standing::class)],
             'opening_cad' => ['nullable', 'string', $amount],
             'opening_usd' => ['nullable', 'string', $amount],
@@ -73,6 +73,7 @@ new #[Title('Envelopes · Finances')] class extends Component {
 
     public function add(): void
     {
+        $this->name = \App\Support\Name::clean($this->name);
         $this->validate();
 
         DB::transaction(function () {

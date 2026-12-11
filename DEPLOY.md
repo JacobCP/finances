@@ -88,6 +88,20 @@ service (email, and later the bank feeds) belongs on a queue rather than in a
 request. So **every environment needs a worker, preview environments
 included**: without one, queued email and syncs never run.
 
+## The scheduler and the bank feeds
+
+Bank feeds sync every four hours from Laravel's scheduler (`bank:sync` in
+`routes/console.php`), which queues one job per connection. Turn on the
+**scheduler** for the environment (Cloud: the app cluster's settings, "Scheduler")
+as well as a queue worker, or nothing syncs except by Sync now.
+
+Plaid needs `PLAID_CLIENT_ID`, `PLAID_SECRET` and `PLAID_ENV` (`sandbox`, then
+`production` once Plaid approves it). Banks that sign in on their own site
+need `PLAID_REDIRECT_URI` set to `APP_URL/connections` and the same address
+under Allowed redirect URIs in Plaid's dashboard. SimpleFIN needs nothing set.
+Access tokens are encrypted with `APP_KEY`: rotate it only with
+`APP_PREVIOUS_KEYS`, or every bank has to be connected again.
+
 ## Files
 
 Files linked to transactions go to the disk named by `FILES_DISK` (`local` by

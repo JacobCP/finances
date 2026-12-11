@@ -71,7 +71,7 @@ new #[Title('Accounts · Finances')] class extends Component {
                 }
             }],
             'opening_date' => ['required_with:opening', 'nullable', 'date'],
-            'entity_name' => ['required', 'string', 'max:100', 'unique:entities,name'],
+            'entity_name' => ['required', 'string', 'max:100', new \App\Rules\UniqueName('entities', 'There is already an entity by that name.')],
             'entity_kind' => ['required', Rule::enum(EntityKind::class)],
         ];
     }
@@ -126,6 +126,7 @@ new #[Title('Accounts · Finances')] class extends Component {
 
     public function addEntity(): void
     {
+        $this->entity_name = \App\Support\Name::clean($this->entity_name);
         $this->validate(array_intersect_key($this->rules(), array_flip(['entity_name', 'entity_kind'])));
 
         $entity = Entity::create(['name' => trim($this->entity_name), 'kind' => $this->entity_kind]);
@@ -144,6 +145,7 @@ new #[Title('Accounts · Finances')] class extends Component {
                 ->get(),
             'envelopes' => Envelope::query()->orderBy('name')->get(),
             'balances' => Balances::accounts(),
+            'off' => \App\Support\Reconciliation::differences(),
             'count' => Account::query()->count(),
         ];
     }
@@ -152,9 +154,12 @@ new #[Title('Accounts · Finances')] class extends Component {
 <div class="grid gap-8">
     <header class="flex flex-wrap items-baseline justify-between gap-3">
         <h1>Accounts <span class="ml-1 text-sm font-normal text-slate-soft">{{ $count }}</span></h1>
-        @unless ($adding)
-            <flux:button variant="primary" size="sm" wire:click="$set('adding', true)">New account</flux:button>
-        @endunless
+        <div class="flex items-center gap-4">
+            <a href="{{ route('connections') }}" class="text-sm text-slate underline-offset-2 hover:text-ink hover:underline" wire:navigate>Bank feeds</a>
+            @unless ($adding)
+                <flux:button variant="primary" size="sm" wire:click="$set('adding', true)">New account</flux:button>
+            @endunless
+        </div>
     </header>
 
     @if ($adding)
@@ -232,6 +237,9 @@ new #[Title('Accounts · Finances')] class extends Component {
                                         @if ($account->standing === \App\Enums\Standing::Provisional)
                                             <span class="ml-1.5 text-xs text-flag">Provisional</span>
                                         @endif
+                                        @isset($off[$account->id])
+                                            <span class="block text-xs text-flag">Off from the {{ $account->bank_connection_id ? 'bank' : 'statement' }} by {{ \App\Support\Money::format(abs($off[$account->id])) }}</span>
+                                        @endisset
                                     </td>
                                     <td class="hidden px-3.5 py-2 text-slate desk:table-cell">{{ $account->usualEnvelope?->name ?? '–' }}</td>
                                     <td class="px-3.5 py-2 text-right"><x-money :cents="$balances[$account->id] ?? 0" :currency="$account->currency" /></td>
