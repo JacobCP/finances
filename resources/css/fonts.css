@@ -1,19 +1,16 @@
-/* The three faces, served from this app's own build.
+/* The two faces, served from this app's own build.
  *
  * Split out of app.css so the Filament panel can link exactly this and nothing
  * else: Filament ships its own stylesheet and would choke on the app's, but it
- * still needs somewhere to get "Public Sans" from. app.css imports this file,
+ * still needs somewhere to get "Geist Sans" from. app.css imports this file,
  * so the two can never drift apart.
  *
- * Weights are the ones tokens.css and the components actually ask for. Adding
- * one nothing uses is bytes on every page load. Latin only, for the same
- * reason — add a subset when an app needs it.
+ * Weights are the ones .specs/design.md asks for: sans 400, 500 and 600, mono
+ * 400 and 500. Adding one nothing uses is bytes on every page load. Latin
+ * only, for the same reason.
  */
-@import '@fontsource/instrument-sans/latin-500.css';
-@import '@fontsource/instrument-sans/latin-600.css';
-@import '@fontsource/instrument-sans/latin-700.css';
-@import '@fontsource/public-sans/latin-400.css';
-@import '@fontsource/public-sans/latin-500.css';
-@import '@fontsource/public-sans/latin-600.css';
-@import '@fontsource/ibm-plex-mono/latin-400.css';
-@import '@fontsource/ibm-plex-mono/latin-500.css';
+@import '@fontsource/geist-sans/latin-400.css';
+@import '@fontsource/geist-sans/latin-500.css';
+@import '@fontsource/geist-sans/latin-600.css';
+@import '@fontsource/geist-mono/latin-400.css';
+@import '@fontsource/geist-mono/latin-500.css';

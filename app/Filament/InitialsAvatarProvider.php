@@ -41,7 +41,7 @@ class InitialsAvatarProvider implements AvatarProvider
         $foreground = Color::convertToHex(FilamentColor::getColor('gray')[50] ?? Color::Gray[50]);
 
         // No font-family: an SVG in a data: URI is an isolated document with no
-        // access to the page's @font-face rules, so naming Public Sans here
+        // access to the page's @font-face rules, so naming Geist Sans here
         // would resolve to nothing and quietly fall back anyway. The generic
         // family is the honest spelling, and it keeps a font name out of a file
         // that is not tokens.css.

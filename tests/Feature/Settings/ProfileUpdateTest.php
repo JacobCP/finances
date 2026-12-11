@@ -54,36 +54,15 @@ class ProfileUpdateTest extends TestCase
         $this->assertNotNull($user->refresh()->email_verified_at);
     }
 
-    public function test_user_can_delete_their_account(): void
+    public function test_the_one_account_cannot_be_deleted_from_settings(): void
     {
-        $user = User::factory()->create();
+        // Deleting the only account would reopen sign-up to whoever reached
+        // /register first, and with it everything in Finances.
+        $html = $this->actingAs(User::factory()->create())
+            ->get('/settings/profile')
+            ->assertOk()
+            ->getContent();
 
-        $this->actingAs($user);
-
-        $response = Volt::test('settings.delete-user-form')
-            ->set('password', 'password')
-            ->call('deleteUser');
-
-        $response
-            ->assertHasNoErrors()
-            ->assertRedirect('/');
-
-        $this->assertNull($user->fresh());
-        $this->assertFalse(auth()->check());
-    }
-
-    public function test_correct_password_must_be_provided_to_delete_account(): void
-    {
-        $user = User::factory()->create();
-
-        $this->actingAs($user);
-
-        $response = Volt::test('settings.delete-user-form')
-            ->set('password', 'wrong-password')
-            ->call('deleteUser');
-
-        $response->assertHasErrors(['password']);
-
-        $this->assertNotNull($user->fresh());
+        $this->assertStringNotContainsStringIgnoringCase('delete account', $html);
     }
 }

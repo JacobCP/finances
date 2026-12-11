@@ -68,6 +68,14 @@ class User extends Authenticatable implements FilamentUser // , MustVerifyEmail
     }
 
     /**
+     * Finances has one account. Sign-up is open only until it exists.
+     */
+    public static function registrationOpen(): bool
+    {
+        return ! static::query()->exists();
+    }
+
+    /**
      * Get the user's initials
      */
     public function initials(): string

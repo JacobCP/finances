@@ -191,12 +191,17 @@ rm "$work/resources/views/guard-selftest.blade.php"
 # delete, and an rm here would leave the copy clean and both rules unproven.
 # So in that case plant the same two violations instead: a file still naming
 # the example, and the placeholder word back in tokens.css.
+#
+# The two are checked apart because an app can set its look before it
+# replaces the example (Finances did): then the model is still here to
+# delete, but the placeholder word is already gone and has to be planted.
 if [ -f "$work/app/Models/Message.php" ]; then
   rm "$work/app/Models/Message.php"
 else
   printf '<?php\n\nuse App\\Enums\\MessageStatus;\n' > "$work/app/Leftover.php"
-  sed -i '1s|^|/* PLACEHOLDER */\n|' "$work/resources/css/tokens.css"
 fi
+grep -q 'PLACEHOLDER' "$work/resources/css/tokens.css" \
+  || sed -i '1s|^|/* PLACEHOLDER */\n|' "$work/resources/css/tokens.css"
 breaks "rule 5 catches example code left after the model is gone" \
   "✗ the Message example is gone but parts of it are not"
 breaks "rule 6 catches the placeholder look outliving the example" \

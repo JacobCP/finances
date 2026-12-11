@@ -34,10 +34,11 @@ class AdminPanelProvider extends PanelProvider
             // sends anyone unauthenticated to it, and User::canAccessPanel
             // decides who gets in from there.
             ->colors([
-                'primary' => Color::hex('#27418f'),  // --signal, see resources/css/tokens.css
-                'danger' => Color::hex('#b42318'),   // --alert
-                'warning' => Color::hex('#a97a06'),  // --flag
-                'success' => Color::hex('#0f7b4f'),  // --ok
+                'primary' => Color::hex('#2f5fd0'),  // --signal, see resources/css/tokens.css
+                'danger' => Color::hex('#b3261e'),   // --alert
+                'warning' => Color::hex('#8a5a00'),  // --flag
+                'success' => Color::hex('#1d7a4e'),  // --ok
+                'gray' => Color::hex('#66727a'),     // --slate-soft, the cool grey the ramp is built around
             ])
             // Filament's default font provider fetches from a font CDN and its
             // default avatar provider from ui-avatars.com. Both are render-time
@@ -47,7 +48,7 @@ class AdminPanelProvider extends PanelProvider
             // is built for exactly this, and the URL is resolved lazily because
             // the panel is constructed before there is always a manifest.
             ->font(
-                'Public Sans',
+                'Geist Sans',
                 url: fn (): string => Vite::asset('resources/css/fonts.css'),
                 provider: LocalFontProvider::class,
             )
