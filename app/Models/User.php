@@ -7,7 +7,6 @@ use Database\Factories\UserFactory;
 use Filament\Models\Contracts\FilamentUser;
 use Filament\Panel;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Str;
@@ -59,12 +58,6 @@ class User extends Authenticatable implements FilamentUser // , MustVerifyEmail
     public function canAccessPanel(Panel $panel): bool
     {
         return $this->is_admin;
-    }
-
-    /** @return HasMany<Message, $this> */
-    public function messages(): HasMany
-    {
-        return $this->hasMany(Message::class);
     }
 
     /**

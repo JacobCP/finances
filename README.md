@@ -68,10 +68,8 @@ itself. For a display name the repository name cannot give you:
 
 which you can run as often as you like.
 
-What no script will do for you is the `Message` example in `app/Models`,
-`database/migrations`, `app/Enums` and `resources/views/livewire/messages` — a
-worked example of a thing that moves through states. Reshape it into your domain
-or delete it; that is a modelling decision.
+The starter's `Message` example is gone: Finances replaced it with accounts,
+envelopes and entries (see `.specs/finances.md`).
 
 ### The database
 
@@ -89,21 +87,14 @@ switch `DB_CONNECTION` to `pgsql`; no application code changes.
 
 New CRUD screens are one command: `php artisan make:filament-resource Invoice --generate`.
 
-### Email and SMS
+### Email
 
-Both work unconfigured: `MAIL_MAILER=log` writes email to `storage/logs`, and
-`App\Services\Sms` logs outgoing messages instead of sending them. Nothing is
-blocked while you get around to signing up. Set `RESEND_KEY` (and
-`MAIL_MAILER=resend`) and the `TWILIO_*` keys when you want real delivery.
-
-Each has a worked example to copy. `App\Services\Sms` is the SMS one;
-`App\Notifications\MessageFailed` is the email one — a queued notification that
-tells a message's owner their send failed, wired into both failure paths of
-`App\Jobs\SendMessage`.
+Works unconfigured: `MAIL_MAILER=log` writes email to `storage/logs`. Set
+`RESEND_KEY` (and `MAIL_MAILER=resend`) when you want real delivery.
 
 ## Seeing your work
 
-    composer shot -- /messages /admin
+    composer shot -- /envelopes /admin
     composer shot -- --guest /login /register
 
 Screenshots land in `.shots/` at 375px and 1440px. One command does the lot: it
@@ -133,7 +124,7 @@ fonts and everything else come through `@vite` from this app's own build, so a
 restricted network cannot quietly strip the design off the page. Exactly two
 files are exempt from the colour rule: `tokens.css` itself,
 and the Filament panel provider, which needs a literal hex seed to generate its
-own colour ramp. Once the `Message` example is gone, it also fails on anything
+own colour ramp. Now that the `Message` example is gone, it also fails on anything
 of the example left behind, and on `tokens.css` still being the placeholder.
 
 `scripts/guard-selftest.sh` then breaks each of those rules on a scratch copy

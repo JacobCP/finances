@@ -1,6 +1,8 @@
 <?php
 
+use App\Models\Attachment;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Volt\Volt;
 
 Route::redirect('/', '/dashboard')->name('home');
@@ -8,7 +10,22 @@ Route::redirect('/', '/dashboard')->name('home');
 Route::view('dashboard', 'dashboard')->middleware(['auth'])->name('dashboard');
 
 Route::middleware(['auth'])->group(function () {
-    Volt::route('messages', 'messages.index')->name('messages');
+    Volt::route('accounts', 'accounts.index')->name('accounts');
+    Volt::route('accounts/{account}', 'accounts.show')->name('accounts.show');
+
+    Volt::route('envelopes', 'envelopes.index')->name('envelopes');
+    Volt::route('envelopes/{envelope}', 'envelopes.show')->name('envelopes.show');
+
+    Volt::route('transactions', 'transactions.index')->name('transactions');
+    Volt::route('transactions/new', 'transactions.edit')->name('transactions.create');
+    Volt::route('transactions/{entry}', 'transactions.edit')->name('transactions.show');
+
+    Volt::route('categories', 'categories.index')->name('categories');
+
+    // A linked file, only ever through here: the disk is private.
+    Route::get('files/{attachment}', function (Attachment $attachment) {
+        return Storage::disk($attachment->disk)->download($attachment->path, $attachment->name);
+    })->name('attachments.show');
 
     Route::redirect('settings', 'settings/profile');
 

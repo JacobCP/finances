@@ -83,11 +83,17 @@ single target environment, which for one production branch is all you need.
 
 `QUEUE_CONNECTION=database` works, but Cloud has managed queues — one per
 environment and up to three workers on Starter — which is less to think about
-than a worker process you supervise yourself. Anything that calls Twilio or
-Resend belongs on a queue rather than in a request either way, and this app
-already works that way — `App\Jobs\SendMessage` is the only thing that talks to
-Twilio. So **every environment needs a worker, preview environments included**:
-without one, messages sit on SCHEDULED and nothing ever sends them.
+than a worker process you supervise yourself. Anything that calls another
+service (email, and later the bank feeds) belongs on a queue rather than in a
+request. So **every environment needs a worker, preview environments
+included**: without one, queued email and syncs never run.
+
+## Files
+
+Files linked to transactions go to the disk named by `FILES_DISK` (`local` by
+default). A Cloud deploy does not keep the local disk, so attach a **private**
+bucket to the environment and set `FILES_DISK` to its disk name. Never a
+public one: these are statements and receipts.
 
 ## Backups
 

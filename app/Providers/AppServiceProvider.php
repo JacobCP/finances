@@ -2,7 +2,6 @@
 
 namespace App\Providers;
 
-use App\Services\Sms;
 use Illuminate\Mail\Markdown;
 use Illuminate\Support\ServiceProvider;
 
@@ -13,8 +12,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        // One instance, so a test can swap it with $this->swap(Sms::class, ...).
-        $this->app->singleton(Sms::class);
+        //
     }
 
     /**

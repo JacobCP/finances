@@ -1,0 +1,23 @@
+<?php
+
+namespace App\Enums;
+
+/**
+ * What an entry is. Later parts add move, exchange and correction.
+ *
+ * An opening balance sets a starting amount. It is never income: it never
+ * triggers ma'aser and never counts toward a return.
+ */
+enum EntryKind: string
+{
+    case Transaction = 'transaction';
+    case Opening = 'opening';
+
+    public function getLabel(): string
+    {
+        return match ($this) {
+            self::Transaction => 'Transaction',
+            self::Opening => 'Opening balance',
+        };
+    }
+}
