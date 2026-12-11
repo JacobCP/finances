@@ -171,7 +171,14 @@ bar, weighed against the whole flow, not the latest snag.
 
 ## Design direction
 
-None yet. This section belongs to the app. The starter's look is a placeholder
+**Instrument** (settled December 2026; the whole of it is in `.specs/design.md`,
+with the mockup in `.specs/design/`): keyboard-first and quiet, after Linear
+and Raycast. The command bar is the one loud thing on every screen; one sans
+(Geist) and mono figures (Geist Mono); hairline rules; colour only for state;
+light and dark from the device. Build every screen to that file, and shoot it
+against the mockup.
+
+This section belongs to the app. The starter's look is a placeholder
 (`tokens.css` says so, and `guard.sh` fails once the example is gone and the
 placeholder is not). Setting the look, once per app, words included:
 
