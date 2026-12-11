@@ -120,6 +120,8 @@ bar, weighed against the whole flow, not the latest snag.
     app/Support/Ledger.php          the one way entries are written
     app/Support/Balances.php        every balance, summed from postings, never stored
     app/Support/EntryLine.php       reads a command-bar line: 84.20 Kroger Month Money
+    app/Support/Import/             CSV and OFX reading, and the once-only Importer
+    app/Support/Rules.php           which rule places a new transaction
     app/Support/Money.php           whole cents <-> "1,234.56"
     app/Providers/AppServiceProvider.php  escapes email Markdown (keep it)
     app/Filament/                   admin panel resources
