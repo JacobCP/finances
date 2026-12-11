@@ -199,10 +199,14 @@ class Ledger
 
             Entry::query()->whereIn('id', $originals->pluck('id'))->update(['combined_id' => null]);
 
-            // What was set aside or covered for the line stays counted,
-            // against its first original, rather than going with the line.
-            Entry::query()->where('maaser_for_id', $line->id)->update(['maaser_for_id' => $originals->first()->id]);
-            Entry::query()->where('covers_id', $line->id)->update(['covers_id' => $originals->first()->id]);
+            // When the originals go where the line went, what was set aside
+            // or covered for the line stays counted, against the first of
+            // them. Otherwise they wait in Review, no longer income or a
+            // payment, and those moves go with the line.
+            if ($single) {
+                Entry::query()->where('maaser_for_id', $line->id)->update(['maaser_for_id' => $originals->first()->id]);
+                Entry::query()->where('covers_id', $line->id)->update(['covers_id' => $originals->first()->id]);
+            }
 
             if ($single) {
                 foreach ($originals as $original) {
@@ -402,6 +406,9 @@ class Ledger
         }
         if ($a->amount * $b->amount >= 0) {
             throw new InvalidArgumentException('A transfer is money out of one account and into the other.');
+        }
+        if (Entry::query()->whereIn('maaser_for_id', [$first->id, $second->id])->orWhereIn('covers_id', [$first->id, $second->id])->exists()) {
+            throw new InvalidArgumentException('Ma\'aser was set aside or covered for one of these. Delete those moves first, since a transfer is not income or a payment.');
         }
 
         return $a->amount < 0 ? [$first, $second] : [$second, $first];

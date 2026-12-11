@@ -250,6 +250,17 @@ class MaaserTest extends TestCase
         $this->assertCount(1, Maaser::incomes());
     }
 
+    public function test_an_income_with_ma_aser_set_aside_is_not_matched_as_a_transfer(): void
+    {
+        $other = Account::factory()->create(['name' => 'TD Savings']);
+        $income = $this->income(100000);
+        $out = Ledger::recordTransaction($other, Carbon::parse('2026-12-04'), 'To chequing', -100000);
+        Ledger::setAsideMaaser($income, $this->month, $this->maaser, 10000, $income->date);
+
+        $this->expectException(InvalidArgumentException::class);
+        Ledger::matchTransfer($income, $out);
+    }
+
     public function test_an_income_page_changes_the_terms_and_sets_aside_any_amount(): void
     {
         $income = $this->income(100000);
