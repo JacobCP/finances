@@ -6,6 +6,7 @@ use App\Models\Envelope;
 use App\Support\Balances;
 use App\Support\Ledger;
 use App\Support\Money;
+use App\Support\Overview;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -92,30 +93,11 @@ new #[Title('Envelopes · Finances')] class extends Component {
 
     public function with(): array
     {
-        $cash = Balances::envelopeCash();
-        $envelopes = Envelope::query()->orderBy('name')->get();
-
-        $totals = [];
-        foreach (Currency::cases() as $currency) {
-            $totals[$currency->value] = array_sum(array_map(fn ($row) => $row[$currency->value] ?? 0, $cash));
-        }
-
-        $holdings = Balances::envelopeHoldings();
-        $assetTotals = [];
-        foreach ($holdings as $row) {
-            foreach ($row['assets'] ?? [] as $code => $amount) {
-                $assetTotals[$code] = ($assetTotals[$code] ?? 0) + $amount;
-            }
-        }
+        $table = Overview::envelopes();
 
         return [
-            'envelopes' => $envelopes,
-            'cash' => $cash,
-            'holdings' => $holdings,
-            'assetTotals' => $assetTotals,
-            'hasAssets' => collect($holdings)->contains(fn ($row) => isset($row['assets'])),
-            'hasLoans' => collect($holdings)->contains(fn ($row) => isset($row['loans'])),
-            'totals' => $totals,
+            'envelopes' => $table['envelopes'],
+            'table' => $table,
             'check' => Balances::check(),
         ];
     }
@@ -161,75 +143,7 @@ new #[Title('Envelopes · Finances')] class extends Component {
     @if ($envelopes->isNotEmpty())
         <section aria-labelledby="all-envelopes">
             <h2 id="all-envelopes" class="sr-only">All envelopes</h2>
-            <div class="overflow-hidden rounded-md border border-rule bg-surface">
-                <table class="w-full">
-                    <thead>
-                        <tr class="border-b border-rule text-xs text-slate">
-                            <th scope="col" class="px-3.5 py-2 text-left font-medium">Envelope</th>
-                            <th scope="col" class="px-3.5 py-2 text-right font-medium">Cash CAD</th>
-                            <th scope="col" class="px-3.5 py-2 text-right font-medium">Cash USD</th>
-                            @if ($hasAssets)
-                                <th scope="col" class="hidden px-3.5 py-2 text-right font-medium desk:table-cell">Assets</th>
-                            @endif
-                            @if ($hasLoans)
-                                <th scope="col" class="hidden px-3.5 py-2 text-right font-medium desk:table-cell">Loans</th>
-                            @endif
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach ($envelopes as $envelope)
-                            <tr class="border-b border-rule last:border-b-0 hover:bg-surface-2">
-                                <td class="px-3.5 py-2">
-                                    <a href="{{ route('envelopes.show', $envelope) }}" class="hover:underline" wire:navigate>{{ $envelope->name }}</a>
-                                    @if ($envelope->standing === \App\Enums\Standing::Provisional)
-                                        <span class="ml-1.5 text-xs text-flag">Provisional</span>
-                                    @endif
-                                </td>
-                                <td class="px-3.5 py-2 text-right"><x-money :cents="$cash[$envelope->id]['CAD'] ?? null" /></td>
-                                <td class="px-3.5 py-2 text-right"><x-money :cents="$cash[$envelope->id]['USD'] ?? null" /></td>
-                                @if ($hasAssets)
-                                    <td class="hidden px-3.5 py-2 text-right desk:table-cell">
-                                        @forelse ($holdings[$envelope->id]['assets'] ?? [] as $code => $amount)
-                                            <span class="block"><x-money :cents="$amount" :currency="$code" /></span>
-                                        @empty
-                                            <x-money :cents="null" />
-                                        @endforelse
-                                    </td>
-                                @endif
-                                @if ($hasLoans)
-                                    <td class="hidden px-3.5 py-2 text-right desk:table-cell">
-                                        @forelse ($holdings[$envelope->id]['loans'] ?? [] as $code => $amount)
-                                            <span class="block"><span class="mr-1 text-xs text-slate">{{ $amount > 0 ? 'lent' : 'owed' }}</span><x-money :cents="abs($amount)" :currency="$code" :tone="false" /></span>
-                                        @empty
-                                            <x-money :cents="null" />
-                                        @endforelse
-                                    </td>
-                                @endif
-                            </tr>
-                        @endforeach
-                    </tbody>
-                    <tfoot>
-                        <tr class="border-t border-rule-strong bg-surface-2 font-medium">
-                            <td class="px-3.5 py-2">In envelopes</td>
-                            <td class="px-3.5 py-2 text-right"><x-money :cents="$totals['CAD']" /></td>
-                            <td class="px-3.5 py-2 text-right"><x-money :cents="$totals['USD']" /></td>
-                            @if ($hasAssets)
-                                <td class="hidden px-3.5 py-2 text-right desk:table-cell">
-                                    @foreach ($assetTotals as $code => $amount)
-                                        <span class="block"><x-money :cents="$amount" :currency="$code" /></span>
-                                    @endforeach
-                                </td>
-                            @endif
-                            @if ($hasLoans)
-                                <td class="hidden px-3.5 py-2 text-right desk:table-cell"><x-money :cents="null" /></td>
-                            @endif
-                        </tr>
-                    </tfoot>
-                </table>
-            </div>
-            @if ($hasAssets || $hasLoans)
-                <p class="mt-2 text-xs text-slate desk:hidden">Assets and loans are on each envelope's page.</p>
-            @endif
+            <x-envelope-table :table="$table" />
         </section>
     @endif
 </div>

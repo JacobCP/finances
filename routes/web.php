@@ -7,7 +7,7 @@ use Livewire\Volt\Volt;
 
 Route::redirect('/', '/dashboard')->name('home');
 
-Route::view('dashboard', 'dashboard')->middleware(['auth'])->name('dashboard');
+Volt::route('dashboard', 'dashboard')->middleware(['auth'])->name('dashboard');
 
 Route::middleware(['auth'])->group(function () {
     Volt::route('accounts', 'accounts.index')->name('accounts');
@@ -45,6 +45,9 @@ Route::middleware(['auth'])->group(function () {
     Volt::route('connections', 'connections.index')->name('connections');
 
     Volt::route('categories', 'categories.index')->name('categories');
+
+    Volt::route('reports', 'reports.index')->name('reports');
+    Volt::route('todos', 'todos.index')->name('todos');
 
     // A linked file, only ever through here: the disk is private.
     Route::get('files/{attachment}', function (Attachment $attachment) {

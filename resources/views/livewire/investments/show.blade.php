@@ -456,7 +456,7 @@ new class extends Component {
 
 <div class="grid grid-cols-1 gap-8">
     <header>
-        <p class="text-xs text-slate"><a href="{{ route('investments') }}" class="hover:text-ink" wire:navigate>Investments</a></p>
+        <p class="flex justify-between gap-3 text-xs text-slate"><a href="{{ route('investments') }}" class="hover:text-ink" wire:navigate>Investments</a><a href="{{ route('todos', ['investment' => $investment->id]) }}" class="hover:text-ink" wire:navigate>Add a to-do</a></p>
         <h1 class="mt-1">{{ $investment->name }}</h1>
         <p class="mt-1 text-sm text-slate">
             In <a href="{{ route('envelopes.show', $investment->envelope) }}" class="underline underline-offset-2 hover:text-ink" wire:navigate>{{ $investment->envelope->name }}</a>

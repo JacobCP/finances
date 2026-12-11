@@ -95,6 +95,12 @@ Bank feeds sync every four hours from Laravel's scheduler (`bank:sync` in
 **scheduler** for the environment (Cloud: the app cluster's settings, "Scheduler")
 as well as a queue worker, or nothing syncs except by Sync now.
 
+The same scheduler fetches the day's CAD/USD rate from the Bank of Canada
+each evening (`rates:fetch`), for the combined CAD/USD views in Reports. It
+needs no key. On a new environment run `php artisan rates:fetch` once with a
+worker up: the first fetch goes back to the earliest entry, so charts of
+past months have their rates.
+
 Plaid needs `PLAID_CLIENT_ID`, `PLAID_SECRET` and `PLAID_ENV` (`sandbox`, then
 `production` once Plaid approves it). Banks that sign in on their own site
 need `PLAID_REDIRECT_URI` set to `APP_URL/connections` and the same address
