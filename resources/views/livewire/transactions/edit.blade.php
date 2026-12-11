@@ -250,8 +250,10 @@ new class extends Component {
         if ($this->entry) {
             try {
                 Ledger::updateTransaction($this->entry, $account, $date, $payee, $total, array_values($splits), $notes);
-            } catch (InvalidArgumentException) {
-                $this->addError('account_id', 'Its combined line is kept in another currency. Take it out of the line first, then change the account.');
+            } catch (InvalidArgumentException $error) {
+                $this->addError('account_id', $this->entry->combinedLine?->kind === EntryKind::Transfer
+                    ? $error->getMessage()
+                    : 'Its combined line is kept in another currency. Take it out of the line first, then change the account.');
 
                 return;
             }
@@ -281,7 +283,7 @@ new class extends Component {
             return;
         }
 
-        Ledger::deleteTransaction($this->entry);
+        Ledger::deleteTransaction($this->entry, keepOut: true);
         $this->dispatch('ledger-changed');
         $this->redirectRoute('transactions', navigate: true);
     }

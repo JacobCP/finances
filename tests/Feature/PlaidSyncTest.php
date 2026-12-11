@@ -137,6 +137,23 @@ class PlaidSyncTest extends TestCase
         Http::assertSent(fn (Request $request) => str_ends_with($request->url(), '/transactions/sync') && ($request['cursor'] ?? null) === 'c-next');
     }
 
+    public function test_a_line_deleted_by_hand_is_not_brought_back(): void
+    {
+        $connection = $this->connection();
+        $account = $this->fed($connection);
+        $line = $this->txn('t1', 'chq', 84.20, 'KROGER');
+        $this->fakePlaid([['added' => [$line]], ['added' => [$line]]]);
+
+        SyncBankConnection::dispatchSync($connection->id);
+        $entry = Entry::query()->sole();
+        Volt::actingAs(User::factory()->create())->test('transactions.edit', ['entry' => $entry])->call('delete');
+        $connection->update(['cursor' => null]);
+        SyncBankConnection::dispatchSync($connection->id);
+
+        $this->assertSame(0, Entry::query()->count());
+        $this->assertSame(0, Balances::account($account));
+    }
+
     public function test_pages_are_all_read_and_pending_and_early_lines_are_left_out(): void
     {
         $connection = $this->connection();
@@ -170,7 +187,7 @@ class PlaidSyncTest extends TestCase
 
         $this->fakePlaid([
             ['added' => [$this->txn('a', 'chq', 30, 'AMAZON'), $this->txn('b', 'chq', 40, 'DOUBLE CHARGE')]],
-            ['modified' => [$this->txn('a', 'chq', 35, 'AMAZON', '2026-12-06')], 'removed' => [['transaction_id' => 'b', 'account_id' => 'chq']]],
+            ['modified' => [$this->txn('a', 'chq', 35, 'AMAZON.CA MARKETPLACE', '2026-12-06')], 'removed' => [['transaction_id' => 'b', 'account_id' => 'chq']]],
         ]);
 
         SyncBankConnection::dispatchSync($connection->id);
@@ -179,6 +196,7 @@ class PlaidSyncTest extends TestCase
         $amazon = Entry::query()->where('external_id', $account->id.':id:a')->sole();
         $this->assertSame(-3500, $amazon->realAmount());
         $this->assertSame('2026-12-06', $amazon->date->toDateString());
+        $this->assertSame('AMAZON', $amazon->payee, 'a payee a rule or Jacob set is not undone');
         // The envelope keeps what Jacob placed; the 5.00 more waits.
         $this->assertSame(-500, $amazon->toPlace());
         $this->assertFalse(Entry::query()->where('external_id', $account->id.':id:b')->exists());
@@ -209,6 +227,7 @@ class PlaidSyncTest extends TestCase
 
         $this->assertSame(0, Balances::account($account));
         $this->assertStringContainsString('in CAD at the bank but USD here', $connection->fresh()->last_error);
+        $this->assertNull($connection->fresh()->cursor, 'the cursor waits, so the lines come once it is fixed');
     }
 
     public function test_a_bank_wanting_a_new_sign_in_marks_the_connection_expired(): void

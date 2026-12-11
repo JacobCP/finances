@@ -87,7 +87,7 @@ new class extends Component {
                     $fail('Type the balance as an amount, such as 1,250.00 or -80.');
                 }
             }],
-            'check_date' => ['required', 'date', 'before_or_equal:tomorrow'],
+            'check_date' => ['required', 'date', 'before_or_equal:'.now(config('finances.timezone'))->toDateString()],
             'correction_envelope_id' => ['nullable', 'exists:envelopes,id'],
             'correction_note' => ['required', 'string', 'max:500'],
         ];
@@ -251,7 +251,7 @@ new class extends Component {
                 @endif
             </p>
             <dl class="mt-1 grid grid-cols-[auto_1fr] gap-x-4 text-sm text-slate">
-                <dt>{{ $status['check']->source === \App\Enums\BalanceSource::Bank ? 'Bank' : 'Statement' }}, {{ $status['check']->date->format('M j') }}</dt>
+                <dt>{{ $status['check']->source->getLabel() }}, {{ $status['check']->date->format('M j') }}</dt>
                 <dd class="text-right desk:text-left"><x-money :cents="$status['check']->amount" :currency="$account->currency" /></dd>
                 <dt>Books, same day</dt>
                 <dd class="text-right desk:text-left"><x-money :cents="$status['books']" :currency="$account->currency" /></dd>

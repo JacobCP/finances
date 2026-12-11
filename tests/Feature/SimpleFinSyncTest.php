@@ -10,9 +10,12 @@ use App\Models\BankConnection;
 use App\Models\Entry;
 use App\Models\User;
 use App\Support\Balances;
+use App\Support\Bank\BankSync;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Livewire\Volt\Volt;
 use Tests\TestCase;
 
@@ -92,6 +95,25 @@ class SimpleFinSyncTest extends TestCase
         $this->assertTrue(Entry::query()->waiting()->exists());
         $this->assertSame(150025, $account->balanceChecks()->sole()->amount);
         $this->assertSame(ConnectionStatus::Connected, $connection->fresh()->status);
+    }
+
+    public function test_an_account_tied_later_gets_its_history_from_its_take_from_day(): void
+    {
+        Http::fake(['beta-bridge.simplefin.org/*' => Http::response($this->accounts())]);
+        $connection = BankConnection::create(['provider' => BankProvider::SimpleFin, 'institution' => 'SimpleFIN Bridge', 'credentials' => self::ACCESS, 'last_synced_at' => now(), 'feed_accounts' => [['id' => 'ACT-1', 'name' => 'Chase Checking', 'mask' => null, 'currency' => 'USD', 'type' => null, 'balance' => 0]]]);
+        $account = Account::factory()->usd()->create();
+        $from = now(config('finances.timezone'))->subDays(60)->toDateString();
+
+        Queue::fake();
+        Volt::actingAs(User::factory()->create())->test('connections.index')
+            ->set("mapping.{$connection->id}:ACT-1.account", (string) $account->id)
+            ->set("mapping.{$connection->id}:ACT-1.from", $from)
+            ->call('bringIn', $connection->id, 'ACT-1')
+            ->assertHasNoErrors();
+
+        (new SyncBankConnection($connection->id))->handle(app(BankSync::class));
+
+        Http::assertSent(fn (Request $request) => str_contains($request->url(), 'start-date='.Carbon::parse($from)->getTimestamp()));
     }
 
     public function test_a_disabled_access_url_marks_the_connection_expired(): void

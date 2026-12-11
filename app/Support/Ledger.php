@@ -81,6 +81,13 @@ class Ledger
             if ($account->currency !== static::currencyOf($entry->combinedLine)) {
                 throw new InvalidArgumentException('A combined line keeps one currency.');
             }
+            // A transfer side keeps its account and direction, or the pair
+            // would stop being money out of one account into another.
+            $side = $entry->accountPostings()->first();
+            if ($entry->combinedLine->kind === EntryKind::Transfer && $side
+                && ($side->account_id !== $account->id || ($side->amount < 0) !== ($amount < 0))) {
+                throw new InvalidArgumentException('This is one side of a transfer. Unmatch the transfer first to change its account or direction.');
+            }
         }
 
         return DB::transaction(function () use ($entry, $account, $date, $payee, $amount, $splits, $notes) {
@@ -245,16 +252,22 @@ class Ledger
 
     /**
      * Delete a transaction. One inside a combined line takes its money out of
-     * the line the same way taking it out does.
+     * the line the same way taking it out does. `keepOut` is for Jacob
+     * deleting a bank line by hand: its key is remembered, so the next sync
+     * or file does not bring it back. Taking an import back, or the bank
+     * removing a line, does not keep it out.
      */
-    public static function deleteTransaction(Entry $entry): void
+    public static function deleteTransaction(Entry $entry, bool $keepOut = false): void
     {
         if (! $entry->kind->isPlacedLikeATransaction()) {
             throw new InvalidArgumentException('Only a transaction is deleted this way.');
         }
 
-        DB::transaction(function () use ($entry) {
+        DB::transaction(function () use ($entry, $keepOut) {
             $line = $entry->combinedLine;
+            if ($keepOut && $entry->external_id !== null) {
+                DB::table('kept_out_lines')->insertOrIgnore(['external_id' => $entry->external_id, 'created_at' => now(), 'updated_at' => now()]);
+            }
             $entry->delete();
 
             if ($line) {
@@ -432,14 +445,16 @@ class Ledger
     }
 
     /**
-     * The bank changed a transaction it had sent: its date, payee or amount.
-     * The account side follows the bank; the envelope side stays as Jacob
-     * placed it, so a changed amount waits in review for the difference.
+     * The bank changed a transaction it had sent: its date or amount. The
+     * account side follows the bank; the envelope side stays as Jacob placed
+     * it, so a changed amount waits in review for the difference. The payee
+     * stays as it is: a rule or Jacob may have renamed it, and the bank's
+     * own tidying of its merchant name is not worth undoing that.
      */
-    public static function followBank(Entry $entry, CarbonInterface $date, ?string $payee, int $amount): void
+    public static function followBank(Entry $entry, CarbonInterface $date, int $amount): void
     {
-        DB::transaction(function () use ($entry, $date, $payee, $amount) {
-            $entry->update(['date' => $date->toDateString(), 'payee' => $payee ?? $entry->payee]);
+        DB::transaction(function () use ($entry, $date, $amount) {
+            $entry->update(['date' => $date->toDateString()]);
             $side = $entry->accountPostings()->first();
             // Inside a line or a transfer, the line then waits for the
             // difference the same way.

@@ -6,7 +6,7 @@ namespace App\Enums;
 enum BalanceSource: string
 {
     case Bank = 'bank';
-    case Entered = 'entered';
+    case Statement = 'statement';
 
     public function getLabel(): string
     {

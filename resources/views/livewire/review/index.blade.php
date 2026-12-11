@@ -171,7 +171,8 @@ new #[Title('Review · Finances')] class extends Component {
 
         foreach ($entries as $entry) {
             if (! isset($this->choices[$entry->id])) {
-                $placed = $entry->postings->whereNotNull('envelope_id')->first();
+                // A transfer's move is not a placement; never offer its envelope for the fee.
+                $placed = $entry->postings->whereNotNull('envelope_id')->where('description', '!==', Ledger::MOVE)->first();
                 $this->choices[$entry->id] = [
                     'envelope_id' => $placed?->envelope_id ?? $this->side($entry)?->account?->usual_envelope_id,
                     'category_id' => null,

@@ -37,7 +37,17 @@ class RemovePlaidItem implements ShouldBeEncrypted, ShouldQueue
         try {
             $plaid->remove($this->accessToken);
         } catch (BankError $error) {
+            // Plaid unreachable or busy: let the queue try again. Anything
+            // else (an item already gone, say) will not change on a retry.
+            if ($error->code_ === null || $error->code_ === '' || in_array($error->code_, ['INTERNAL_SERVER_ERROR', 'RATE_LIMIT_EXCEEDED', 'PLANNED_MAINTENANCE'], true)) {
+                throw $error;
+            }
             Log::warning('Plaid item not removed', ['error' => $error->getMessage()]);
         }
+    }
+
+    public function failed(?\Throwable $error): void
+    {
+        Log::warning('Plaid item not removed after retries; remove it in Plaid\'s dashboard.', ['error' => $error?->getMessage()]);
     }
 }

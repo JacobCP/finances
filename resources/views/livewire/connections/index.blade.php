@@ -218,9 +218,10 @@ new #[Title('Bank feeds · Finances')] class extends Component {
             $account->update(['bank_connection_id' => $connection->id, 'feed_account_id' => $feedId, 'feed_from' => Carbon::parse($from)->toDateString()]);
         }
 
-        // Start Plaid from the beginning, so the new account gets its
-        // history; lines already here are skipped by their keys.
-        $connection->update(['cursor' => null]);
+        // Start from the beginning, so the new account gets its history:
+        // Plaid from no cursor, SimpleFIN from the earliest Take from. Lines
+        // already here are skipped by their keys.
+        $connection->update(['cursor' => null, 'last_synced_at' => null]);
         SyncBankConnection::dispatch($connection->id);
         unset($this->mapping[$key]);
         $this->said = 'Tied. Its transactions arrive with the sync now running: through your rules, or in Review.';
@@ -389,7 +390,7 @@ new #[Title('Bank feeds · Finances')] class extends Component {
                             @else
                                 <span class="hidden desk:block"></span>
                             @endif
-                            <flux:button size="sm" variant="primary" wire:click="bringIn({{ $connection->id }}, '{{ $feed['id'] }}')">{{ ($mapping[$key]['account'] ?? 'new') === 'ignore' ? 'Leave out' : 'Bring in' }}</flux:button>
+                            <flux:button size="sm" variant="primary" wire:click="bringIn({{ $connection->id }}, {{ Js::from($feed['id']) }})">{{ ($mapping[$key]['account'] ?? 'new') === 'ignore' ? 'Leave out' : 'Bring in' }}</flux:button>
                             @foreach (['account', 'entity_id', 'from'] as $field)
                                 @error("mapping.$key.$field")
                                     <p class="text-sm text-alert desk:col-span-5" role="alert">{{ $message }}</p>

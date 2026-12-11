@@ -57,10 +57,19 @@ return new class extends Migration
             $table->timestamps();
             $table->unique(['account_id', 'date', 'source']);
         });
+
+        // Bank lines Jacob deleted, by their import key, so a feed or a file
+        // that sends them again does not bring them back.
+        Schema::create('kept_out_lines', function (Blueprint $table) {
+            $table->id();
+            $table->string('external_id')->unique();
+            $table->timestamps();
+        });
     }
 
     public function down(): void
     {
+        Schema::dropIfExists('kept_out_lines');
         Schema::dropIfExists('balance_checks');
 
         Schema::table('accounts', function (Blueprint $table) {

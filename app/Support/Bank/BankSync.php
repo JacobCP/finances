@@ -69,7 +69,7 @@ class BankSync
                 foreach ($changed as $line) {
                     $entry = Entry::query()->where('external_id', Importer::bankKey($account, (string) $line->bankId))->first();
                     if ($entry && $entry->kind->isPlacedLikeATransaction()) {
-                        Ledger::followBank($entry, $line->date, $line->payee, $line->amount);
+                        Ledger::followBank($entry, $line->date, $line->amount);
                         $counts['changed']++;
                     }
                 }
@@ -89,7 +89,9 @@ class BankSync
 
             $connection->update([
                 'feed_accounts' => $result->accounts,
-                'cursor' => $result->cursor ?? $connection->cursor,
+                // An account skipped for its currency would lose its lines for
+                // good past a new cursor; keep the old one until it is fixed.
+                'cursor' => $problems === [] ? ($result->cursor ?? $connection->cursor) : $connection->cursor,
                 'status' => ConnectionStatus::Connected,
                 'last_error' => $problems === [] ? null : implode(' ', $problems),
                 'last_synced_at' => now(),

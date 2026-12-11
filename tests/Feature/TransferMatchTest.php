@@ -149,6 +149,29 @@ class TransferMatchTest extends TestCase
         $this->assertTrue(Entry::query()->waiting()->whereKey($out->id)->exists());
     }
 
+    public function test_a_side_keeps_its_account_and_direction_while_matched(): void
+    {
+        [$out, $in] = $this->pair();
+        Ledger::matchTransfer($out, $in);
+
+        Volt::actingAs(User::factory()->create())->test('transactions.edit', ['entry' => $in->fresh()])
+            ->set('account_id', $this->chequing->id)
+            ->call('save')
+            ->assertHasErrors('account_id');
+        Volt::actingAs(User::factory()->create())->test('transactions.edit', ['entry' => $in->fresh()])
+            ->set('direction', 'out')
+            ->call('save')
+            ->assertHasErrors('account_id');
+
+        $this->assertSame(50000, Balances::account($this->visa));
+        // The payee and date are still his to change.
+        Volt::actingAs(User::factory()->create())->test('transactions.edit', ['entry' => $in->fresh()])
+            ->set('payee', 'Visa payment')
+            ->call('save')
+            ->assertHasNoErrors();
+        $this->assertSame('Visa payment', $in->fresh()->payee);
+    }
+
     public function test_review_offers_the_pair_and_matches_it_with_a_move(): void
     {
         [$out, $in] = $this->pair();

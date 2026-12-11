@@ -21,7 +21,7 @@ class Reconciliation
     public static function latest(Account $account): ?BalanceCheck
     {
         return $account->balanceChecks()
-            ->where('source', $account->isFed() ? BalanceSource::Bank : BalanceSource::Entered)
+            ->where('source', $account->isFed() ? BalanceSource::Bank : BalanceSource::Statement)
             ->orderByDesc('date')->orderByDesc('id')
             ->first();
     }
@@ -67,7 +67,7 @@ class Reconciliation
     /** Record a balance Jacob read off a statement; one per account and day. */
     public static function enter(Account $account, CarbonInterface $date, int $amount): BalanceCheck
     {
-        return static::record($account, $date, BalanceSource::Entered, $amount);
+        return static::record($account, $date, BalanceSource::Statement, $amount);
     }
 
     /**

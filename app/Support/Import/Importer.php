@@ -51,7 +51,7 @@ final class Importer
     }
 
     /**
-     * Which of these keys are already in the books.
+     * Which of these keys are already in the books, or were deleted by hand.
      *
      * @param  list<string>  $keys
      * @return array<string, true>
@@ -61,6 +61,10 @@ final class Importer
         $found = [];
         foreach (array_chunk(array_unique($keys), 500) as $chunk) {
             foreach (Entry::query()->whereIn('external_id', $chunk)->pluck('external_id') as $key) {
+                $found[$key] = true;
+            }
+            // Deleted by hand: never brought back by a feed or a file.
+            foreach (DB::table('kept_out_lines')->whereIn('external_id', $chunk)->pluck('external_id') as $key) {
                 $found[$key] = true;
             }
         }

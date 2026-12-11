@@ -72,7 +72,7 @@ class ReconciliationTest extends TestCase
         $account = Account::factory()->create(['bank_connection_id' => $connection->id, 'feed_account_id' => 'chq']);
         Ledger::recordTransaction($account, Carbon::parse('2026-12-02'), 'Deposit', 10000);
         // A statement balance is not what a fed account is checked against.
-        BalanceCheck::create(['account_id' => $account->id, 'date' => '2026-12-09', 'amount' => 1, 'source' => BalanceSource::Entered]);
+        BalanceCheck::create(['account_id' => $account->id, 'date' => '2026-12-09', 'amount' => 1, 'source' => BalanceSource::Statement]);
         BalanceCheck::create(['account_id' => $account->id, 'date' => '2026-12-08', 'amount' => 9750, 'source' => BalanceSource::Bank]);
 
         $this->assertSame(-250, Reconciliation::status($account)['difference']);
