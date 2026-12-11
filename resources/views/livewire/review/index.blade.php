@@ -26,6 +26,9 @@ new #[Title('Review · Finances')] class extends Component {
     /** @var list<int|string> */
     public array $selected = [];
 
+    /** @var array<string, array{from: int|string|null, to: int|string|null}> an envelope move per suggested transfer, keyed "{out}-{in}" */
+    public array $moves = [];
+
     public ?string $said = null;
 
     #[On('ledger-changed')]
@@ -44,7 +47,7 @@ new #[Title('Review · Finances')] class extends Component {
     /** The account side of a row: its own, or its first original's. */
     private function side(Entry $entry): ?\App\Models\Posting
     {
-        return $entry->kind === EntryKind::Combined
+        return $entry->kind->holdsOriginals()
             ? $entry->originals->flatMap->postings->whereNotNull('account_id')->first()
             : $entry->postings->whereNotNull('account_id')->first();
     }
@@ -123,6 +126,36 @@ new #[Title('Review · Finances')] class extends Component {
         unset($line);
     }
 
+    /**
+     * Match a suggested transfer: the two sides stop waiting, and an
+     * envelope move goes with it when both envelopes are picked.
+     */
+    public function matchTransfer(int $outId, int $inId): void
+    {
+        $this->said = null;
+        $out = Entry::query()->find($outId);
+        $in = Entry::query()->find($inId);
+        if (! $out || ! $in) {
+            return;
+        }
+
+        $move = $this->moves["$outId-$inId"] ?? [];
+        $from = Envelope::whereKey((int) ($move['from'] ?? 0))->value('id');
+        $to = Envelope::whereKey((int) ($move['to'] ?? 0))->value('id');
+
+        try {
+            Ledger::matchTransfer($out, $in, $from, $to);
+        } catch (InvalidArgumentException $error) {
+            $this->addError("moves.$outId-$inId", $error->getMessage());
+
+            return;
+        }
+
+        unset($this->moves["$outId-$inId"]);
+        $this->said = $from && $to && $from !== $to ? 'Matched, with the envelope move.' : 'Matched as a transfer.';
+        $this->dispatch('ledger-changed');
+    }
+
     public function applyRules(): void
     {
         $placed = (new Rules)->applyToWaiting();
@@ -138,7 +171,8 @@ new #[Title('Review · Finances')] class extends Component {
 
         foreach ($entries as $entry) {
             if (! isset($this->choices[$entry->id])) {
-                $placed = $entry->postings->whereNotNull('envelope_id')->first();
+                // A transfer's move is not a placement; never offer its envelope for the fee.
+                $placed = $entry->postings->whereNotNull('envelope_id')->where('description', '!==', Ledger::MOVE)->first();
                 $this->choices[$entry->id] = [
                     'envelope_id' => $placed?->envelope_id ?? $this->side($entry)?->account?->usual_envelope_id,
                     'category_id' => null,
@@ -151,6 +185,7 @@ new #[Title('Review · Finances')] class extends Component {
 
         return [
             'entries' => $entries,
+            'transfers' => \App\Support\Transfers::suggestions(),
             'total' => $total,
             'sides' => $entries->mapWithKeys(fn (Entry $e) => [$e->id => $this->side($e)]),
             'envelopes' => Envelope::query()->orderBy('name')->get(),
@@ -178,6 +213,47 @@ new #[Title('Review · Finances')] class extends Component {
         <p class="text-sm text-slate" role="status">{{ $said }}</p>
     @endif
 
+    @if ($transfers !== [])
+        <section aria-labelledby="transfers-heading">
+            <h2 id="transfers-heading" class="mb-1">Transfers <span class="ml-1 text-sm font-normal text-slate-soft">{{ count($transfers) }}</span></h2>
+            <p class="mb-2.5 text-sm text-slate">These look like money moving between your own accounts. Matched, neither touches an envelope, unless you pick a move.</p>
+            <ul class="overflow-hidden rounded-md border border-rule bg-surface" aria-label="Transfers to match">
+                @foreach ($transfers as $pair)
+                    @php($outSide = $pair['out']->postings->whereNotNull('account_id')->first())
+                    @php($inSide = $pair['in']->postings->whereNotNull('account_id')->first())
+                    @php($key = $pair['out']->id.'-'.$pair['in']->id)
+                    <li class="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2 border-b border-rule px-3.5 py-2.5 last:border-b-0 desk:grid-cols-[minmax(0,1fr)_7rem_9rem_9rem_auto]" wire:key="transfer-{{ $key }}">
+                        <span class="min-w-0">
+                            <span class="block truncate">{{ $outSide->account->name }} → {{ $inSide->account->name }}</span>
+                            <span class="block truncate text-xs text-slate"><span class="figure">{{ $pair['out']->date->format('M j') }}{{ $pair['in']->date->isSameDay($pair['out']->date) ? '' : ' / '.$pair['in']->date->format('M j') }}</span> · {{ $pair['out']->payee ?? 'No payee' }}</span>
+                        </span>
+                        <span class="text-right"><x-money :cents="abs($outSide->amount)" :currency="$outSide->currency" :tone="false" /></span>
+                        <span class="col-span-2 grid grid-cols-2 gap-2 desk:col-span-2">
+                            <flux:select size="sm" wire:model="moves.{{ $key }}.from" aria-label="Move from envelope">
+                                <option value="">No move</option>
+                                @foreach ($envelopes as $envelope)
+                                    <option value="{{ $envelope->id }}">From {{ $envelope->name }}</option>
+                                @endforeach
+                            </flux:select>
+                            <flux:select size="sm" wire:model="moves.{{ $key }}.to" aria-label="Move to envelope">
+                                <option value="">No move</option>
+                                @foreach ($envelopes as $envelope)
+                                    <option value="{{ $envelope->id }}">To {{ $envelope->name }}</option>
+                                @endforeach
+                            </flux:select>
+                        </span>
+                        <span class="col-span-2 flex justify-end desk:col-span-1">
+                            <flux:button size="sm" variant="primary" wire:click="matchTransfer({{ $pair['out']->id }}, {{ $pair['in']->id }})">Match</flux:button>
+                        </span>
+                        @error("moves.$key")
+                            <span class="col-span-2 text-xs text-alert desk:col-span-5" role="alert">{{ $message }}</span>
+                        @enderror
+                    </li>
+                @endforeach
+            </ul>
+        </section>
+    @endif
+
     @if ($entries->isEmpty())
         <p class="rounded-md border border-rule bg-surface px-3.5 py-2.5 text-slate"><span class="text-ok">✓</span> Nothing waits for review. Every transaction is in an envelope.</p>
     @else
@@ -195,7 +271,7 @@ new #[Title('Review · Finances')] class extends Component {
         <ul class="overflow-hidden rounded-md border border-rule bg-surface" aria-label="Waiting for review">
             @foreach ($entries as $entry)
                 @php($side = $sides[$entry->id])
-                @php($combined = $entry->kind === \App\Enums\EntryKind::Combined)
+                @php($combined = $entry->kind->holdsOriginals())
                 @php($left = $entry->toPlace())
                 <li class="grid grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-2 border-b border-rule px-3.5 py-2.5 last:border-b-0 desk:grid-cols-[auto_minmax(0,1fr)_7rem_10rem_9rem_auto]" wire:key="review-{{ $entry->id }}">
                     <span>
@@ -204,7 +280,10 @@ new #[Title('Review · Finances')] class extends Component {
                         @endunless
                     </span>
                     <span class="min-w-0">
-                        @if ($combined)
+                        @if ($entry->kind === \App\Enums\EntryKind::Transfer)
+                            <a href="{{ route('transfers.show', $entry) }}" class="block truncate hover:underline" wire:navigate>{{ $entry->payee ?? 'Transfer' }}</a>
+                            <span class="block truncate text-xs text-slate"><span class="figure">{{ $entry->date->format('M j') }}</span> · Transfer · the two sides differ, usually a fee</span>
+                        @elseif ($combined)
                             <a href="{{ route('combined.show', $entry) }}" class="block truncate hover:underline" wire:navigate>{{ $entry->payee ?? 'Combined line' }}</a>
                             <span class="block truncate text-xs text-slate"><span class="figure">{{ $entry->originals->min('date')->format('M j') }}–{{ $entry->originals->max('date')->format('j') }}</span> · Combined · {{ $entry->originals->count() }} from {{ $side?->account?->name }}</span>
                         @else

@@ -22,9 +22,12 @@ Route::middleware(['auth'])->group(function () {
 
     Volt::route('combined/{entry}', 'transactions.combined')->name('combined.show');
 
+    Volt::route('transfers/{entry}', 'transfers.show')->name('transfers.show');
+
     Volt::route('review', 'review.index')->name('review');
     Volt::route('rules', 'rules.index')->name('rules');
     Volt::route('imports/new', 'imports.create')->name('imports.create');
+    Volt::route('connections', 'connections.index')->name('connections');
 
     Volt::route('categories', 'categories.index')->name('categories');
 

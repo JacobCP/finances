@@ -66,7 +66,7 @@ new class extends Component {
         };
 
         return [
-            'name' => ['required', 'string', 'max:100', Rule::unique('envelopes', 'name')->ignore($this->envelope->id)],
+            'name' => ['required', 'string', 'max:100', new \App\Rules\UniqueName('envelopes', 'There is already an envelope by that name. Pick another.', $this->envelope->id)],
             'standing' => ['required', Rule::enum(Standing::class)],
             'opening_cad' => ['nullable', 'string', $amount],
             'opening_usd' => ['nullable', 'string', $amount],
@@ -92,6 +92,7 @@ new class extends Component {
 
     public function save(): void
     {
+        $this->name = \App\Support\Name::clean($this->name);
         $this->validate();
 
         DB::transaction(function () {

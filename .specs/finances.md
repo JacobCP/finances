@@ -245,6 +245,39 @@ Done:
   original leaving a placed line clears the line's placement so it waits
   again. Plaid's sync should write through `Importer::run`-style keys and
   `Rules`, so its lines land through rules or in Review the same way.
+- **Part 3, data in, part two (December 2026):** bank feeds at
+  `/connections` ("Bank feeds" on Accounts). A connection is one Plaid item
+  or one SimpleFIN access URL (`bank_connections`, credentials encrypted with
+  APP_KEY and hidden); each bank account is tied to one of Jacob's, made new,
+  or left out, and takes nothing dated before its "Take from" day
+  (`accounts.feed_from`), so a feed never runs over an opening balance.
+  `App\Support\Bank\BankSync` asks the bank first, then writes everything in
+  one transaction through `Importer::record` with the import keys
+  (`{account}:id:{bank id}`), so lines land through rules or in Review and
+  arrive once; pending lines wait for their posted copy; a line the bank
+  changes follows it in date and amount, never payee; one it removes is
+  deleted; one Jacob deletes by hand is kept out (`kept_out_lines`). Syncs
+  are the queued `SyncBankConnection`, every four hours from `bank:sync` and
+  on Sync now; a connection is Connected, Expired (sign in again, Plaid Link
+  update mode) or Failing, with the reason shown. Plaid Link loads from
+  Plaid's CDN on the click that needs it (`resources/js/plaid.js`), never
+  with a page. SimpleFIN is called only on `SIMPLEFIN_HOSTS`. Transfers are
+  entries of kind `transfer` holding their two sides through `combined_id`,
+  as a combined line does: same currency only (CAD to USD stays two
+  transactions, each placed); the sides' own placements are dropped; an
+  optional envelope move is two postings described `Ledger::MOVE`; a fee
+  waits in Review on the transfer; a side keeps its account and direction
+  while matched. Review offers likely pairs (`App\Support\Transfers`), a
+  transaction page offers its other side, and `/transfers/{id}` edits the
+  move, places the fee or unmatches. Losing a side undoes the transfer.
+  Reconciliation (`App\Support\Reconciliation`) compares the books at the
+  end of a day with `balance_checks`: the bank's balance each sync for a fed
+  account (a card owing is negative), else one entered from a statement on
+  the account page. A correction is `EntryKind::Correction`, dated that day,
+  with a required note, placed in an envelope or waiting in Review; never
+  income. Envelope, category, tag and entity names are now unique ignoring
+  case and spaces (`App\Rules\UniqueName`, `App\Support\Name`), and the
+  command bar says so if two old envelopes still share a name.
 
 The look (AGENTS.md's design direction) is set before step 6's screens are
 built, and checked on each screen after.

@@ -122,6 +122,9 @@ bar, weighed against the whole flow, not the latest snag.
     app/Support/EntryLine.php       reads a command-bar line: 84.20 Kroger Month Money
     app/Support/Import/             CSV and OFX reading, and the once-only Importer
     app/Support/Rules.php           which rule places a new transaction
+    app/Support/Bank/               Plaid and SimpleFIN clients, BankSync (one sync)
+    app/Support/Transfers.php       which transactions look like a transfer
+    app/Support/Reconciliation.php  the books against a bank or entered balance
     app/Support/Money.php           whole cents <-> "1,234.56"
     app/Providers/AppServiceProvider.php  escapes email Markdown (keep it)
     app/Filament/                   admin panel resources

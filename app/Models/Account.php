@@ -15,7 +15,7 @@ class Account extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['entity_id', 'name', 'kind', 'currency', 'usual_envelope_id', 'standing', 'csv_layout'];
+    protected $fillable = ['entity_id', 'name', 'kind', 'currency', 'usual_envelope_id', 'standing', 'csv_layout', 'bank_connection_id', 'feed_account_id', 'feed_from'];
 
     protected function casts(): array
     {
@@ -24,6 +24,7 @@ class Account extends Model
             'currency' => Currency::class,
             'standing' => Standing::class,
             'csv_layout' => 'array',
+            'feed_from' => 'date',
         ];
     }
 
@@ -43,5 +44,23 @@ class Account extends Model
     public function postings(): HasMany
     {
         return $this->hasMany(Posting::class);
+    }
+
+    /** @return BelongsTo<BankConnection, $this> */
+    public function bankConnection(): BelongsTo
+    {
+        return $this->belongsTo(BankConnection::class);
+    }
+
+    /** @return HasMany<BalanceCheck, $this> */
+    public function balanceChecks(): HasMany
+    {
+        return $this->hasMany(BalanceCheck::class);
+    }
+
+    /** Whether a bank feed fills this account, so the bank's balance is the check. */
+    public function isFed(): bool
+    {
+        return $this->bank_connection_id !== null;
     }
 }

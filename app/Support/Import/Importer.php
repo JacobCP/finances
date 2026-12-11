@@ -31,7 +31,7 @@ final class Importer
 
         foreach ($lines as $line) {
             if ($line->bankId !== null) {
-                $keys[] = $account->id.':id:'.mb_substr($line->bankId, 0, 120);
+                $keys[] = self::bankKey($account, $line->bankId);
 
                 continue;
             }
@@ -44,8 +44,14 @@ final class Importer
         return $keys;
     }
 
+    /** The key of a line the bank gave its own id: the same for a file and a feed. */
+    public static function bankKey(Account $account, string $bankId): string
+    {
+        return $account->id.':id:'.mb_substr($bankId, 0, 120);
+    }
+
     /**
-     * Which of these keys are already in the books.
+     * Which of these keys are already in the books, or were deleted by hand.
      *
      * @param  list<string>  $keys
      * @return array<string, true>
@@ -57,9 +63,36 @@ final class Importer
             foreach (Entry::query()->whereIn('external_id', $chunk)->pluck('external_id') as $key) {
                 $found[$key] = true;
             }
+            // Deleted by hand: never brought back by a feed or a file.
+            foreach (DB::table('kept_out_lines')->whereIn('external_id', $chunk)->pluck('external_id') as $key) {
+                $found[$key] = true;
+            }
         }
 
         return $found;
+    }
+
+    /**
+     * Write one new line through the rules: placed when one matches, else
+     * waiting in review. The bank feeds write through here too, so a line
+     * lands the same way whether it came in a file or from Plaid. Returns
+     * whether a rule placed it.
+     */
+    public static function record(Account $account, StatementLine $line, string $key, Rules $rules, ?int $fileImportId = null): bool
+    {
+        $rule = $rules->for($account, $line->payee, $line->amount);
+
+        Ledger::recordTransaction(
+            account: $account,
+            date: $line->date,
+            payee: $rule?->payee ?: $line->payee,
+            amount: $line->amount,
+            splits: Rules::splits($rule, $line->amount),
+            externalId: $key,
+            fileImportId: $fileImportId,
+        );
+
+        return $rule !== null;
     }
 
     /** @param  list<StatementLine>  $lines */
@@ -86,20 +119,8 @@ final class Importer
                 }
                 $existing[$keys[$i]] = true;
 
-                $rule = $rules->for($account, $line->payee, $line->amount);
-
-                Ledger::recordTransaction(
-                    account: $account,
-                    date: $line->date,
-                    payee: $rule?->payee ?: $line->payee,
-                    amount: $line->amount,
-                    splits: Rules::splits($rule, $line->amount),
-                    externalId: $keys[$i],
-                    fileImportId: $import->id,
-                );
-
                 $added++;
-                $placed += $rule ? 1 : 0;
+                $placed += self::record($account, $line, $keys[$i], $rules, $import->id) ? 1 : 0;
             }
 
             $import->update([

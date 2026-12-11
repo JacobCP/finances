@@ -1,3 +1,5 @@
+import "./plaid.js";
+
 // Keys (.specs/design.md, Components): `/` focuses the command bar from
 // anywhere, and a single letter runs the command whose hint carries it
 // (data-shortcut="r"). A key always means the same command everywhere, so the
