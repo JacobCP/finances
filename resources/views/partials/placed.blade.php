@@ -16,7 +16,9 @@
 @if ($toPlace !== 0)
     @if ($placed->isEmpty())
         <span class="text-flag">Not placed yet</span>
-    @else
+    @elseif ($toPlace * $entry->postings->whereNotNull('account_id')->sum('amount') > 0)
         <span class="text-flag">· {{ \App\Support\Money::format(abs($toPlace)) }} left to place</span>
+    @else
+        <span class="text-alert">· {{ \App\Support\Money::format(abs($toPlace)) }} placed beyond the amount</span>
     @endif
 @endif

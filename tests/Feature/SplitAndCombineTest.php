@@ -251,9 +251,45 @@ class SplitAndCombineTest extends TestCase
 
         // The last original going takes the line with it, so no envelope
         // money is left that no account holds.
-        $trips[1]->fresh()->delete();
+        Ledger::deleteTransaction($trips[1]->fresh());
         $trips[2]->fresh()->delete();
         $this->assertNull(Entry::find($line->id));
+    }
+
+    public function test_taking_an_original_out_of_a_placed_line_keeps_envelopes_honest(): void
+    {
+        [$account, $trips] = $this->threeKrogerTrips();
+        $month = Envelope::factory()->create();
+        Ledger::setOpening($month, Currency::CAD, 100000, Carbon::parse('2026-11-30'));
+        $line = Ledger::combine($trips);
+        Ledger::place($line, $month->id);
+
+        Ledger::takeOut($trips[0]->fresh());
+
+        // The line's placement counted the trip taken out, so the line waits
+        // again for what is left, and nothing is placed twice.
+        $this->assertSame(-7580, $line->fresh()->toPlace());
+        $this->assertSame(-8420, $trips[0]->fresh()->toPlace());
+        $this->assertSame(100000, Balances::envelope($month->id, Currency::CAD));
+        $this->assertSame(-16000, Balances::check()['CAD']['toPlace']);
+    }
+
+    public function test_saving_a_line_keeps_the_tags_its_splits_carried(): void
+    {
+        $account = Account::factory()->create();
+        $month = Envelope::factory()->create();
+        $pesach = Tag::factory()->create();
+        $a = Ledger::recordTransaction($account, Carbon::parse('2026-12-02'), 'Metro', -1000, [['envelope_id' => $month->id, 'amount' => -1000, 'tags' => [$pesach->id]]]);
+        $b = Ledger::recordTransaction($account, Carbon::parse('2026-12-03'), 'Metro', -2000);
+        $line = Ledger::combine([$a, $b]);
+
+        Volt::actingAs(User::factory()->create())
+            ->test('transactions.combined', ['entry' => $line])
+            ->set('notes', 'Yom tov shopping')
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $this->assertSame([$pesach->id], $line->fresh()->envelopePostings()->sole()->tags->pluck('id')->all());
     }
 
     public function test_a_combined_line_keeps_one_currency(): void

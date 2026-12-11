@@ -151,8 +151,8 @@ bar, weighed against the whole flow, not the latest snag.
 - **Anything with a network in the way goes on a queue,** unless the request
   needs the answer to respond, such as a payment page to redirect to. The
   request dispatches a job; the job makes the call and writes a terminal state, and `failed()` writes one too so a
-  row is never stranded mid-flight. Nothing moves past Scheduled in development
-  until `php artisan queue:work` is running.
+  row is never stranded mid-flight. No job runs in development until
+  `php artisan queue:work` is running.
 - **Adding config** means editing `config/*.php` and `.env.example` in the same
   change — it is the setup checklist for a deployment, and `guard.sh` checks it.
 - **`composer.json` pins `config.platform.php` to `8.3.0`.** Leave it: it is

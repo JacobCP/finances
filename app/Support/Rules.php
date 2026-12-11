@@ -67,10 +67,7 @@ class Rules
                     return;
                 }
 
-                if ($rule->payee) {
-                    $entry->update(['payee' => $rule->payee]);
-                }
-                Ledger::place($entry, $rule->envelope_id, $rule->category_id);
+                Ledger::place($entry, $rule->envelope_id, $rule->category_id, $rule->payee ?: null);
                 $placed++;
             });
 

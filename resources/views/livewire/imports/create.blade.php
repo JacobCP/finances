@@ -192,7 +192,7 @@ new #[Title('Import a file · Finances')] class extends Component {
         }
 
         \Illuminate\Support\Facades\DB::transaction(function () use ($import) {
-            $import->entries()->each(fn (Entry $entry) => $entry->delete());
+            $import->entries()->where('kind', \App\Enums\EntryKind::Transaction)->get()->each(fn (Entry $entry) => \App\Support\Ledger::deleteTransaction($entry->fresh()));
             $import->delete();
         });
 

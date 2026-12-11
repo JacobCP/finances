@@ -242,7 +242,13 @@ new class extends Component {
         $notes = trim($this->notes) ?: null;
 
         if ($this->entry) {
-            Ledger::updateTransaction($this->entry, $account, $date, $payee, $total, array_values($splits), $notes);
+            try {
+                Ledger::updateTransaction($this->entry, $account, $date, $payee, $total, array_values($splits), $notes);
+            } catch (InvalidArgumentException) {
+                $this->addError('account_id', 'Its combined line is kept in another currency. Take it out of the line first, then change the account.');
+
+                return;
+            }
             $this->saved = 'Saved.';
             $this->dispatch('ledger-changed');
             $this->mountFresh();
@@ -269,7 +275,7 @@ new class extends Component {
             return;
         }
 
-        $this->entry->delete();
+        Ledger::deleteTransaction($this->entry);
         $this->dispatch('ledger-changed');
         $this->redirectRoute('transactions', navigate: true);
     }

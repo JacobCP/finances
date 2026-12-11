@@ -102,13 +102,17 @@ class Ledger
      * it, in one envelope: the review list's Confirm. Splits already made
      * stay as they are.
      */
-    public static function place(Entry $entry, int $envelopeId, ?int $categoryId = null): Entry
+    public static function place(Entry $entry, int $envelopeId, ?int $categoryId = null, ?string $payee = null): Entry
     {
         if (! in_array($entry->kind, [EntryKind::Transaction, EntryKind::Combined], true) || $entry->combined_id !== null) {
             throw new InvalidArgumentException('Only a transaction or a combined line is placed.');
         }
 
-        return DB::transaction(function () use ($entry, $envelopeId, $categoryId) {
+        return DB::transaction(function () use ($entry, $envelopeId, $categoryId, $payee) {
+            if ($payee !== null) {
+                $entry->update(['payee' => $payee]);
+            }
+
             $left = $entry->toPlace();
             if ($left === 0) {
                 return $entry;
@@ -221,7 +225,11 @@ class Ledger
         });
     }
 
-    /** Take one original out of its combined line; it waits in review again. */
+    /**
+     * Take one original out of its combined line; it waits in review again.
+     * The line's envelope side counted that original's money, so it is
+     * cleared and the line waits to be placed again for what is left.
+     */
     public static function takeOut(Entry $original): void
     {
         $line = $original->combinedLine;
@@ -231,11 +239,39 @@ class Ledger
 
         DB::transaction(function () use ($original, $line) {
             $original->update(['combined_id' => null]);
+            static::afterLosingAnOriginal($line);
+        });
+    }
 
-            if (! $line->originals()->exists()) {
-                $line->delete();
+    /**
+     * Delete a transaction. One inside a combined line takes its money out of
+     * the line the same way taking it out does.
+     */
+    public static function deleteTransaction(Entry $entry): void
+    {
+        if ($entry->kind !== EntryKind::Transaction) {
+            throw new InvalidArgumentException('Only a transaction is deleted this way.');
+        }
+
+        DB::transaction(function () use ($entry) {
+            $line = $entry->combinedLine;
+            $entry->delete();
+
+            if ($line) {
+                static::afterLosingAnOriginal($line);
             }
         });
+    }
+
+    private static function afterLosingAnOriginal(Entry $line): void
+    {
+        if (! $line->originals()->exists()) {
+            $line->delete();
+
+            return;
+        }
+
+        $line->envelopePostings()->delete();
     }
 
     /** The currency an entry's money is in: its account side, or its originals'. */

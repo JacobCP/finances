@@ -49,12 +49,12 @@ new #[Title('Review · Finances')] class extends Component {
             : $entry->postings->whereNotNull('account_id')->first();
     }
 
-    public function confirm(int $id): void
+    public function confirm(int $id): bool
     {
         $this->said = null;
         $entry = Entry::query()->waiting()->find($id);
         if (! $entry) {
-            return;
+            return false;
         }
 
         $choice = $this->choices[$id] ?? [];
@@ -62,7 +62,7 @@ new #[Title('Review · Finances')] class extends Component {
         if (! Envelope::whereKey($envelopeId)->exists()) {
             $this->addError("choices.$id.envelope_id", 'Pick the envelope this goes to.');
 
-            return;
+            return false;
         }
         $categoryId = Category::whereKey((int) ($choice['category_id'] ?? 0))->value('id');
 
@@ -71,7 +71,7 @@ new #[Title('Review · Finances')] class extends Component {
 
         if (! empty($choice['always']) && $entry->kind === EntryKind::Transaction && $entry->payee) {
             $side = $entry->postings()->whereNotNull('account_id')->first();
-            Rule::query()->firstOrCreate(
+            Rule::query()->updateOrCreate(
                 ['account_id' => $side->account_id, 'match' => mb_substr($entry->payee, 0, 200), 'direction' => $placed < 0 ? 'out' : 'in'],
                 ['envelope_id' => $envelopeId, 'category_id' => $categoryId],
             );
@@ -81,6 +81,8 @@ new #[Title('Review · Finances')] class extends Component {
         unset($this->choices[$id]);
         $this->selected = array_values(array_diff($this->selected, [$id, (string) $id]));
         $this->dispatch('ledger-changed');
+
+        return true;
     }
 
     /** Confirm every row that has an envelope picked. */
@@ -89,8 +91,7 @@ new #[Title('Review · Finances')] class extends Component {
         $count = 0;
         foreach ($this->waiting() as $entry) {
             if (! empty($this->choices[$entry->id]['envelope_id'])) {
-                $this->confirm($entry->id);
-                $count += $this->getErrorBag()->isEmpty() ? 1 : 0;
+                $count += $this->confirm($entry->id) ? 1 : 0;
             }
         }
         $this->said = $count > 0 ? "Placed {$count}." : 'Pick an envelope on a row first.';

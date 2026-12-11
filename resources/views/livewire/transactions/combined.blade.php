@@ -37,8 +37,9 @@ new class extends Component {
         $sign = $entry->realAmount() > 0 ? 1 : -1;
 
         $this->splits = [];
-        foreach ($entry->envelopePostings()->get() as $posting) {
+        foreach ($entry->envelopePostings()->with('tags')->get() as $posting) {
             $this->splits[] = [
+                'tags' => $posting->tags->pluck('id')->all(),
                 'envelope_id' => $posting->envelope_id,
                 'amount' => Money::input($sign * $posting->amount),
                 'category_id' => $posting->category_id,
@@ -55,7 +56,7 @@ new class extends Component {
 
     public function addSplit(): void
     {
-        $this->splits[] = ['envelope_id' => null, 'amount' => '', 'category_id' => null, 'description' => ''];
+        $this->splits[] = ['envelope_id' => null, 'amount' => '', 'category_id' => null, 'description' => '', 'tags' => []];
     }
 
     public function removeSplit(int $index): void
@@ -81,6 +82,8 @@ new class extends Component {
             'splits.*.amount' => ['nullable', 'string', $amount],
             'splits.*.category_id' => ['nullable', 'exists:categories,id'],
             'splits.*.description' => ['nullable', 'string', 'max:200'],
+            'splits.*.tags' => ['array'],
+            'splits.*.tags.*' => ['integer', 'exists:tags,id'],
         ];
     }
 
@@ -93,6 +96,7 @@ new class extends Component {
             'splits.*.envelope_id.exists' => 'That envelope is gone. Pick another.',
             'splits.*.category_id.exists' => 'That category is gone. Pick another.',
             'splits.*.description.max' => 'Keep the description to 200 characters.',
+            'splits.*.tags.*' => 'That tag is gone. Reload the page.',
         ];
     }
 
@@ -122,6 +126,8 @@ new class extends Component {
                 'amount' => $part,
                 'category_id' => $split['category_id'] ?: null,
                 'description' => trim((string) $split['description']) ?: null,
+                // Tags are set on a transaction's page; a line keeps the ones it was given.
+                'tags' => array_map('intval', $split['tags'] ?? []),
             ];
             $placed += $part ?? 0;
         }
@@ -238,7 +244,7 @@ new class extends Component {
                 </tbody>
             </table>
         </div>
-        <p class="mt-1.5 text-xs text-slate">A transaction taken out waits in Review on its own.</p>
+        <p class="mt-1.5 text-xs text-slate">A transaction taken out waits in Review on its own, and this line waits to be placed again.</p>
     </section>
 
     <form wire:submit="save" class="grid gap-8">
