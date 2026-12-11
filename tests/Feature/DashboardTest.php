@@ -47,9 +47,9 @@ class DashboardTest extends TestCase
         $this->assertStringContainsString('href="'.url('/dashboard').'"', $html);
         $this->assertStringContainsString('aria-current="page"', $html);
         // No page for these yet, so no link to one: a nav entry never 404s.
-        $this->assertStringNotContainsString('href="'.url('/review').'"', $html);
         $this->assertStringNotContainsString('href="'.url('/investments').'"', $html);
-        // Part 1's pages are in.
+        // Part 1's and part 2's pages are in.
+        $this->assertStringContainsString('href="'.url('/review').'"', $html);
         $this->assertStringContainsString('href="'.url('/envelopes').'"', $html);
         $this->assertStringContainsString('href="'.url('/accounts').'"', $html);
         $this->assertStringContainsString('href="'.url('/transactions').'"', $html);

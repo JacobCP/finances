@@ -53,6 +53,12 @@ new class extends Component {
     {
         $this->date = now(config('finances.timezone'))->toDateString();
 
+        if ($entry?->exists && $entry->kind === EntryKind::Combined) {
+            $this->redirectRoute('combined.show', $entry, navigate: true);
+
+            return;
+        }
+
         if ($entry?->exists) {
             $this->entry = $entry->load('postings.tags', 'attachments');
             $this->date = $entry->date->toDateString();
@@ -225,13 +231,24 @@ new class extends Component {
         // A part that comes out at nothing is left off.
         $splits = array_filter($splits, fn ($split) => $split['amount'] !== 0);
 
+        // Inside a combined line, the line holds the envelope side.
+        if ($this->entry?->combined_id !== null && $this->entry) {
+            $splits = [];
+        }
+
         $account = Account::findOrFail($this->account_id);
         $date = Carbon::parse($this->date);
         $payee = trim($this->payee) ?: null;
         $notes = trim($this->notes) ?: null;
 
         if ($this->entry) {
-            Ledger::updateTransaction($this->entry, $account, $date, $payee, $total, array_values($splits), $notes);
+            try {
+                Ledger::updateTransaction($this->entry, $account, $date, $payee, $total, array_values($splits), $notes);
+            } catch (InvalidArgumentException) {
+                $this->addError('account_id', 'Its combined line is kept in another currency. Take it out of the line first, then change the account.');
+
+                return;
+            }
             $this->saved = 'Saved.';
             $this->dispatch('ledger-changed');
             $this->mountFresh();
@@ -258,7 +275,7 @@ new class extends Component {
             return;
         }
 
-        $this->entry->delete();
+        Ledger::deleteTransaction($this->entry);
         $this->dispatch('ledger-changed');
         $this->redirectRoute('transactions', navigate: true);
     }
@@ -385,6 +402,12 @@ new class extends Component {
                 </div>
             </section>
 
+            @if ($entry?->combined_id)
+            <section aria-labelledby="splits-heading" class="rounded-md border border-rule bg-surface px-4 py-3">
+                <h2 id="splits-heading" class="mb-1">Envelopes</h2>
+                <p class="text-sm text-slate">This is part of <a href="{{ route('combined.show', $entry->combined_id) }}" class="underline underline-offset-2 hover:text-ink" wire:navigate>{{ $entry->combinedLine?->payee ?? 'a combined line' }}</a>, which places it. Take it out there to place it on its own.</p>
+            </section>
+            @else
             <section aria-labelledby="splits-heading">
                 <div class="mb-2.5 flex flex-wrap items-baseline justify-between gap-3">
                     <h2 id="splits-heading">Envelopes</h2>
@@ -447,6 +470,7 @@ new class extends Component {
                     <p class="mt-1 text-xs text-slate">Categories and tags are set up under <a href="{{ route('categories') }}" class="underline underline-offset-2 hover:text-ink" wire:navigate>Categories</a>.</p>
                 @endif
             </section>
+            @endif
 
             <section aria-labelledby="notes-heading">
                 <h2 id="notes-heading" class="mb-2.5">Notes</h2>

@@ -15,7 +15,7 @@ class Account extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['entity_id', 'name', 'kind', 'currency', 'usual_envelope_id', 'standing'];
+    protected $fillable = ['entity_id', 'name', 'kind', 'currency', 'usual_envelope_id', 'standing', 'csv_layout'];
 
     protected function casts(): array
     {
@@ -23,6 +23,7 @@ class Account extends Model
             'kind' => AccountKind::class,
             'currency' => Currency::class,
             'standing' => Standing::class,
+            'csv_layout' => 'array',
         ];
     }
 

@@ -226,6 +226,25 @@ Done:
   one used, payee the rest); with no envelope it waits to be placed. The
   Message example and the SMS service are gone. Combined lines are part 2's,
   with `SplitAndCombineTest` holding the split half until then.
+- **Part 2, data in, part one (December 2026):** CSV and OFX import at
+  `/imports/new` (the I key): the file is read and shown before anything is
+  written, a CSV's columns are guessed, can be changed and are remembered on
+  the account (`accounts.csv_layout`), and an OFX in another currency than
+  the account is refused. Each imported entry has a unique `external_id`
+  (the bank's FITID, else a hash of day, amount and payee with a count for
+  identical lines), so a second or overlapping import adds nothing twice; an
+  import can be taken back whole. Rules (`/rules`, `App\Support\Rules`) place
+  by payee words, optional account and direction, the most particular
+  winning, and can rename the payee. Review (`/review`, the R key, and the
+  nav count) lists `Entry::waiting()`: transactions and combined lines with
+  something left to place, prefilled with the account's usual envelope;
+  Confirm calls `Ledger::place`, "Always for this payee" makes a rule.
+  Combined lines are entries of kind `combined` holding the envelope side;
+  their originals keep the account side and point at them by `combined_id`
+  (`Ledger::combine`, `uncombine`, `takeOut`, `deleteTransaction`). An
+  original leaving a placed line clears the line's placement so it waits
+  again. Plaid's sync should write through `Importer::run`-style keys and
+  `Rules`, so its lines land through rules or in Review the same way.
 
 The look (AGENTS.md's design direction) is set before step 6's screens are
 built, and checked on each screen after.
