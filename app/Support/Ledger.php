@@ -173,6 +173,10 @@ class Ledger
             $ids = $originals->pluck('id');
             Entry::query()->whereIn('id', $ids)->update(['combined_id' => $line->id]);
             Posting::query()->whereIn('entry_id', $ids)->whereNotNull('envelope_id')->update(['entry_id' => $line->id]);
+            // The income and its envelope side are on the line now, so is
+            // what was set aside or covered for the originals.
+            Entry::query()->whereIn('maaser_for_id', $ids)->update(['maaser_for_id' => $line->id]);
+            Entry::query()->whereIn('covers_id', $ids)->update(['covers_id' => $line->id]);
 
             return $line->refresh();
         });
@@ -194,6 +198,11 @@ class Ledger
             $single = $sides->pluck('envelope_id')->unique()->count() === 1 && $line->toPlace() === 0 ? $sides->first() : null;
 
             Entry::query()->whereIn('id', $originals->pluck('id'))->update(['combined_id' => null]);
+
+            // What was set aside or covered for the line stays counted,
+            // against its first original, rather than going with the line.
+            Entry::query()->where('maaser_for_id', $line->id)->update(['maaser_for_id' => $originals->first()->id]);
+            Entry::query()->where('covers_id', $line->id)->update(['covers_id' => $originals->first()->id]);
 
             if ($single) {
                 foreach ($originals as $original) {
@@ -437,6 +446,51 @@ class Ledger
             static::writeMoveSides($entry, $from, $to, $currency, $amount);
 
             return $entry;
+        });
+    }
+
+    /**
+     * Set ma'aser aside for an income: a move of $amount from $from (the
+     * envelope the income went to, as a rule) into the ma'aser envelope
+     * $into, in the income's currency, tied to the income so it counts as
+     * taken. It goes with the income if the income is deleted.
+     */
+    public static function setAsideMaaser(Entry $income, Envelope $from, Envelope $into, int $amount, CarbonInterface $date): Entry
+    {
+        if (! $into->is_maaser) {
+            throw new InvalidArgumentException('Set ma\'aser aside into a ma\'aser envelope. Mark one on the Ma\'aser page first.');
+        }
+        if (! Maaser::isIncome($income)) {
+            throw new InvalidArgumentException('Only an income has ma\'aser to set aside.');
+        }
+
+        return DB::transaction(function () use ($income, $from, $into, $amount, $date) {
+            $move = static::recordMove($from, $into, static::currencyOf($income), $amount, $date, 'Ma\'aser for: '.($income->payee ?? 'income of '.$income->date->format('M j, Y')));
+            $move->update(['maaser_for_id' => $income->id]);
+
+            return $move;
+        });
+    }
+
+    /**
+     * Cover part of a payment out of a ma'aser envelope from another
+     * envelope: a move of $amount from $from into the ma'aser envelope, in
+     * the payment's currency, tied to the payment. It goes with the payment.
+     */
+    public static function coverMaaser(Entry $payment, Envelope $from, Envelope $maaserEnvelope, int $amount, CarbonInterface $date): Entry
+    {
+        if (! $maaserEnvelope->is_maaser) {
+            throw new InvalidArgumentException('Only a payment out of a ma\'aser envelope is covered.');
+        }
+        if (! $payment->kind->isPlacedLikeATransaction() && $payment->kind !== EntryKind::Combined) {
+            throw new InvalidArgumentException('Only a payment is covered.');
+        }
+
+        return DB::transaction(function () use ($payment, $from, $maaserEnvelope, $amount, $date) {
+            $move = static::recordMove($from, $maaserEnvelope, static::currencyOf($payment), $amount, $date, 'Covering ma\'aser for: '.($payment->payee ?? 'payment of '.$payment->date->format('M j, Y')));
+            $move->update(['covers_id' => $payment->id]);
+
+            return $move;
         });
     }
 

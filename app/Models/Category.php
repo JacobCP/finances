@@ -8,16 +8,20 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-/** An income or expense category, one level of subcategories under it. */
+/**
+ * An income or expense category, one level of subcategories under it. An
+ * income category's `maaser_rate` is its default ma'aser rate in basis
+ * points (App\Support\Maaser::rateOf).
+ */
 class Category extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['parent_id', 'name', 'kind'];
+    protected $fillable = ['parent_id', 'name', 'kind', 'maaser_rate'];
 
     protected function casts(): array
     {
-        return ['kind' => CategoryKind::class];
+        return ['kind' => CategoryKind::class, 'maaser_rate' => 'integer'];
     }
 
     /** @return BelongsTo<Category, $this> */

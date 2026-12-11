@@ -30,6 +30,9 @@ Route::middleware(['auth'])->group(function () {
     Volt::route('exchanges/new', 'exchanges.edit')->name('exchanges.create');
     Volt::route('exchanges/{entry}', 'exchanges.edit')->name('exchanges.show');
 
+    Volt::route('maaser', 'maaser.index')->name('maaser');
+    Volt::route('maaser/{entry}', 'maaser.show')->name('maaser.show');
+
     Volt::route('review', 'review.index')->name('review');
     Volt::route('rules', 'rules.index')->name('rules');
     Volt::route('imports/new', 'imports.create')->name('imports.create');

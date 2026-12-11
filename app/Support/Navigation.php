@@ -14,7 +14,8 @@ use Illuminate\Support\Facades\Route;
  * a link (hints), so the shell never offers a page that 404s. A later part
  * adds its page by defining a route with the name listed here; nothing in the
  * layout changes. Counts (Review 7, To-dos 2) come from `counts()`; Review's
- * is what waits to be placed, and later parts add theirs.
+ * is what waits to be placed, Ma'aser's the incomes with ma'aser still to
+ * take, and later parts add theirs.
  */
 class Navigation
 {
@@ -67,7 +68,10 @@ class Navigation
             return [];
         }
 
-        return ['review' => Entry::query()->waiting()->count()];
+        return [
+            'review' => Entry::query()->waiting()->count(),
+            'maaser' => Maaser::owingCount(),
+        ];
     }
 
     /**
