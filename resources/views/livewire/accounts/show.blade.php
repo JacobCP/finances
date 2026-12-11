@@ -76,6 +76,10 @@ new class extends Component {
     {
         return [
             'name.required' => 'Name the account, such as TD Chequing.',
+            'name.max' => 'Keep the name to 100 characters.',
+            'usual_envelope_id.exists' => 'That envelope is gone. Pick another, or None.',
+            'kind.enum' => 'Pick a kind from the list.',
+            'standing.enum' => 'Pick Confirmed or Provisional.',
             'entity_id.required' => 'Pick who owns it.',
             'opening_date.required' => 'Give the date the account held its opening balance.',
             'opening_date.date' => 'Give the date as a date, such as 2026-12-01.',

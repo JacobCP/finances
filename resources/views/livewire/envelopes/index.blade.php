@@ -64,6 +64,8 @@ new #[Title('Envelopes · Finances')] class extends Component {
         return [
             'name.required' => 'Name the envelope, such as Month Money.',
             'name.unique' => 'There is already an envelope by that name. Pick another.',
+            'name.max' => 'Keep the name to 100 characters.',
+            'standing.enum' => 'Pick Confirmed or Provisional.',
             'opening_date.required' => 'Give the date it held those balances.',
             'opening_date.date' => 'Give the date as a date, such as 2026-12-01.',
         ];

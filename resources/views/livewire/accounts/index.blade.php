@@ -81,6 +81,13 @@ new #[Title('Accounts · Finances')] class extends Component {
     {
         return [
             'name.required' => 'Name the account, such as TD Chequing.',
+            'name.max' => 'Keep the name to 100 characters.',
+            'entity_name.max' => 'Keep the name to 100 characters.',
+            'usual_envelope_id.exists' => 'That envelope is gone. Pick another, or None.',
+            'kind.enum' => 'Pick a kind from the list.',
+            'currency.enum' => 'Pick CAD or USD.',
+            'standing.enum' => 'Pick Confirmed or Provisional.',
+            'entity_kind.enum' => 'Pick a kind from the list.',
             'entity_id.required' => 'Pick who owns it. Add an entity below if it is not listed.',
             'entity_id.exists' => 'Pick who owns it. Add an entity below if it is not listed.',
             'opening_date.required_with' => 'Give the date the account held that balance.',

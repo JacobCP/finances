@@ -93,10 +93,21 @@ class Ledger
         }
 
         return DB::transaction(function () use ($target, $currency, $amount, $date) {
-            static::opening($target, $currency)?->delete();
+            $existing = static::opening($target, $currency);
 
             if ($amount === 0) {
+                $existing?->delete();
+
                 return null;
+            }
+
+            // Changed in place, so the entry keeps its id, its links and
+            // anything attached to it.
+            if ($existing) {
+                $existing->update(['date' => $date->toDateString()]);
+                $existing->postings()->update(['amount' => $amount]);
+
+                return $existing->refresh();
             }
 
             $entry = Entry::create([

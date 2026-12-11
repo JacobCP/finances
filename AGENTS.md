@@ -135,8 +135,9 @@ bar, weighed against the whole flow, not the latest snag.
   through `Ledger`, which keeps an entry's two sides in one currency inside one
   database transaction. An opening balance is `EntryKind::Opening`; income is
   read through `Posting::income()`, which leaves openings out, so ma'aser and
-  returns must read income from there too. Keep a stored enum value the same
-  word the interface shows (`confirmed` → Confirmed) so no mapping layer exists.
+  returns must read income from there too. Keep a stored state value the same
+  word the interface shows (`confirmed` → Confirmed) so no mapping layer exists;
+  a code with a longer name (`CAD` → Canadian dollars) is not a state.
 - **Integrations degrade, they don't crash** — where nothing is lost by it.
   Where degrading would give something away or let somebody in, as with payments
   and access, fail closed: refuse, and say why. A client for a bank feed should

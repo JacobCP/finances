@@ -31,7 +31,9 @@ new class extends Component {
 
     public string $opening_usd = '';
 
-    public string $opening_date = '';
+    public string $opening_cad_date = '';
+
+    public string $opening_usd_date = '';
 
     public ?string $saved = null;
 
@@ -45,7 +47,10 @@ new class extends Component {
         $usd = Ledger::opening($envelope, Currency::USD);
         $this->opening_cad = $cad ? Money::input($cad->postings->first()->amount) : '';
         $this->opening_usd = $usd ? Money::input($usd->postings->first()->amount) : '';
-        $this->opening_date = ($cad ?? $usd)?->date->toDateString() ?? now(config('finances.timezone'))->toDateString();
+        // Each currency's opening keeps its own date.
+        $today = now(config('finances.timezone'))->toDateString();
+        $this->opening_cad_date = $cad?->date->toDateString() ?? $usd?->date->toDateString() ?? $today;
+        $this->opening_usd_date = $usd?->date->toDateString() ?? $cad?->date->toDateString() ?? $today;
     }
 
     #[On('ledger-changed')]
@@ -65,7 +70,8 @@ new class extends Component {
             'standing' => ['required', Rule::enum(Standing::class)],
             'opening_cad' => ['nullable', 'string', $amount],
             'opening_usd' => ['nullable', 'string', $amount],
-            'opening_date' => ['required', 'date'],
+            'opening_cad_date' => ['required', 'date'],
+            'opening_usd_date' => ['required', 'date'],
         ];
     }
 
@@ -75,8 +81,12 @@ new class extends Component {
         return [
             'name.required' => 'Name the envelope, such as Month Money.',
             'name.unique' => 'There is already an envelope by that name. Pick another.',
-            'opening_date.required' => 'Give the date it held those balances.',
-            'opening_date.date' => 'Give the date as a date, such as 2026-12-01.',
+            'name.max' => 'Keep the name to 100 characters.',
+            'standing.enum' => 'Pick Confirmed or Provisional.',
+            'opening_cad_date.required' => 'Give the date it held that balance.',
+            'opening_cad_date.date' => 'Give the date as a date, such as 2026-12-01.',
+            'opening_usd_date.required' => 'Give the date it held that balance.',
+            'opening_usd_date.date' => 'Give the date as a date, such as 2026-12-01.',
         ];
     }
 
@@ -86,9 +96,8 @@ new class extends Component {
 
         DB::transaction(function () {
             $this->envelope->update(['name' => trim($this->name), 'standing' => $this->standing]);
-            $date = Carbon::parse($this->opening_date);
-            Ledger::setOpening($this->envelope, Currency::CAD, Money::parse($this->opening_cad) ?? 0, $date);
-            Ledger::setOpening($this->envelope, Currency::USD, Money::parse($this->opening_usd) ?? 0, $date);
+            Ledger::setOpening($this->envelope, Currency::CAD, Money::parse($this->opening_cad) ?? 0, Carbon::parse($this->opening_cad_date));
+            Ledger::setOpening($this->envelope, Currency::USD, Money::parse($this->opening_usd) ?? 0, Carbon::parse($this->opening_usd_date));
         });
 
         $this->saved = 'Saved.';
@@ -200,8 +209,9 @@ new class extends Component {
                 @endforeach
             </flux:select>
             <flux:input wire:model="opening_cad" label="Opening Cash CAD" placeholder="0.00" inputmode="decimal" autocomplete="off" class:input="font-mono" />
+            <flux:input wire:model="opening_cad_date" type="date" label="CAD held on" />
             <flux:input wire:model="opening_usd" label="Opening Cash USD" placeholder="0.00" inputmode="decimal" autocomplete="off" class:input="font-mono" />
-            <flux:input wire:model="opening_date" type="date" label="Held on" />
+            <flux:input wire:model="opening_usd_date" type="date" label="USD held on" />
 
             <div class="flex flex-wrap items-center gap-3 sm:col-span-2">
                 <flux:button variant="primary" type="submit">Save</flux:button>

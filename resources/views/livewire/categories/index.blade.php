@@ -41,6 +41,8 @@ new #[Title('Categories · Finances')] class extends Component {
     {
         return [
             'name.required' => 'Name the category, such as Groceries.',
+            'name.max' => 'Keep the name to 100 characters.',
+            'tag.max' => 'Keep the tag to 60 characters.',
             'name.unique' => 'That category is already there.',
             'parent_id.exists' => 'Put a subcategory under a top category.',
             'tag.required' => 'Name the tag, such as Pesach.',
@@ -87,7 +89,14 @@ new #[Title('Categories · Finances')] class extends Component {
 
     public function deleteTag(int $id): void
     {
-        Tag::query()->whereKey($id)->delete();
+        $tag = Tag::query()->withCount('postings')->find($id);
+        if ($tag?->postings_count > 0) {
+            $this->addError('tag-delete', "{$tag->name} is on {$tag->postings_count} ".str('split')->plural($tag->postings_count).'. Take it off them first.');
+
+            return;
+        }
+
+        $tag?->delete();
     }
 
     public function with(): array
@@ -175,11 +184,14 @@ new #[Title('Categories · Finances')] class extends Component {
                     <li class="flex items-center gap-2 rounded-sm border border-rule bg-surface px-2.5 py-1 text-sm">
                         {{ $t->name }}
                         <span class="figure text-slate-soft">{{ $t->postings_count }}</span>
-                        <button type="button" wire:click="deleteTag({{ $t->id }})" wire:confirm="Delete the tag {{ $t->name }}? It comes off every transaction that has it." class="text-xs text-slate hover:text-ink" aria-label="Delete {{ $t->name }}">×</button>
+                        <button type="button" wire:click="deleteTag({{ $t->id }})" wire:confirm="Delete the tag {{ $t->name }}?" class="text-xs text-slate hover:text-ink" aria-label="Delete {{ $t->name }}">×</button>
                     </li>
                 @endforeach
             </ul>
         @endif
+        @error('tag-delete')
+            <p class="mb-3 text-sm text-alert" role="alert">{{ $message }}</p>
+        @enderror
         <form wire:submit="addTag" class="flex flex-wrap items-end gap-3">
             <div class="min-w-48 flex-1"><flux:input wire:model="tag" label="New tag" placeholder="Pesach" autocomplete="off" /></div>
             <flux:button type="submit">Add tag</flux:button>

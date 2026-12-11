@@ -9,6 +9,7 @@ use App\Models\Category;
 use App\Models\Entity;
 use App\Models\Entry;
 use App\Models\Envelope;
+use App\Models\Tag;
 use App\Models\User;
 use App\Support\Balances;
 use App\Support\Ledger;
@@ -206,5 +207,45 @@ class LedgerPagesTest extends TestCase
             ->set('entity', '')
             ->set('search', 'krog')
             ->assertSee('Kroger')->assertDontSee('Staples');
+    }
+
+    public function test_saving_an_envelope_keeps_each_openings_date_and_entry(): void
+    {
+        $envelope = Envelope::factory()->create();
+        $cad = Ledger::setOpening($envelope, Currency::CAD, 100000, Carbon::parse('2026-01-01'));
+        Ledger::setOpening($envelope, Currency::USD, 50000, Carbon::parse('2026-06-01'));
+
+        Volt::actingAs(User::factory()->create())
+            ->test('envelopes.show', ['envelope' => $envelope])
+            ->set('name', 'Renamed')
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $this->assertSame(0, Balances::envelope($envelope->id, Currency::USD, Carbon::parse('2026-03-01')));
+        $this->assertSame(50000, Balances::envelope($envelope->id, Currency::USD, Carbon::parse('2026-06-01')));
+        // Changed in place: same entry, same id.
+        $this->assertTrue(Ledger::opening($envelope, Currency::CAD)->is($cad));
+    }
+
+    public function test_a_zero_amount_and_a_tag_in_use_are_refused(): void
+    {
+        $account = Account::factory()->create();
+        Volt::actingAs(User::factory()->create())
+            ->test('transactions.edit')
+            ->set('account_id', $account->id)
+            ->set('amount', '0')
+            ->call('save')
+            ->assertHasErrors('amount');
+        $this->assertSame(0, Entry::count());
+
+        $envelope = Envelope::factory()->create();
+        $tag = Tag::factory()->create(['name' => 'Pesach']);
+        Ledger::recordTransaction($account, Carbon::parse('2026-12-01'), 'Kroger', -100, [['envelope_id' => $envelope->id, 'amount' => -100, 'tags' => [$tag->id]]]);
+
+        Volt::actingAs(User::factory()->create())
+            ->test('categories.index')
+            ->call('deleteTag', $tag->id)
+            ->assertSee('Pesach is on 1 split. Take it off them first.');
+        $this->assertNotNull($tag->fresh());
     }
 }

@@ -147,6 +147,7 @@ new class extends Component {
             'splits.*.description' => ['nullable', 'string', 'max:200'],
             'splits.*.tags' => ['array'],
             'splits.*.tags.*' => ['integer', 'exists:tags,id'],
+            'upload' => ['nullable', 'file', 'max:12288', 'mimes:pdf,jpg,jpeg,png,webp,heic,gif,txt,csv,xlsx,xls,docx,doc,ofx,qfx,zip'],
         ];
     }
 
@@ -159,6 +160,15 @@ new class extends Component {
             'date.required' => 'Give the date, such as 2026-12-11.',
             'date.date' => 'Give the date, such as 2026-12-11.',
             'amount.required' => 'Type the amount, such as 84.20.',
+            'payee.max' => 'Keep the payee to 200 characters.',
+            'notes.max' => 'Keep the notes to 5,000 characters.',
+            'splits.*.envelope_id.exists' => 'That envelope is gone. Pick another.',
+            'splits.*.category_id.exists' => 'That category is gone. Pick another.',
+            'splits.*.description.max' => 'Keep the description to 200 characters.',
+            'splits.*.tags.*' => 'That tag is gone. Reload the page.',
+            'upload.max' => 'That file is over 12 MB. Link a smaller copy.',
+            'upload.mimes' => 'Link a PDF, a picture, or an office or bank file.',
+            'upload.file' => 'That did not arrive as a file. Try again.',
         ];
     }
 
@@ -172,6 +182,11 @@ new class extends Component {
 
         $sign = $this->direction === 'in' ? 1 : -1;
         $total = $sign * abs(Money::parse($this->amount));
+        if ($total === 0) {
+            $this->addError('amount', 'The amount is zero. Type what was spent or received.');
+
+            return;
+        }
 
         $splits = [];
         $placed = 0;
@@ -207,6 +222,8 @@ new class extends Component {
         if ($blank !== []) {
             $splits[$blank[0]]['amount'] = $total - $placed;
         }
+        // A part that comes out at nothing is left off.
+        $splits = array_filter($splits, fn ($split) => $split['amount'] !== 0);
 
         $account = Account::findOrFail($this->account_id);
         $date = Carbon::parse($this->date);
@@ -248,18 +265,14 @@ new class extends Component {
 
     public function updatedUpload(): void
     {
-        if (! $this->entry) {
+        if (! $this->entry || $this->entry->kind !== EntryKind::Transaction) {
             return;
         }
 
-        $this->validate(
-            ['upload' => ['file', 'max:20480', 'mimes:pdf,jpg,jpeg,png,webp,heic,gif,txt,csv,xlsx,xls,docx,doc,ofx,qfx,zip']],
-            [
-                'upload.max' => 'That file is over 20 MB. Link a smaller copy.',
-                'upload.mimes' => 'Link a PDF, a picture, or an office or bank file.',
-                'upload.file' => 'That did not arrive as a file. Try again.',
-            ],
-        );
+        $this->validateOnly('upload');
+        if (! $this->upload) {
+            return;
+        }
 
         $disk = config('finances.files_disk');
         $path = $this->upload->store('entries/'.$this->entry->id, $disk);
@@ -452,7 +465,7 @@ new class extends Component {
         </form>
     @endif
 
-    @if ($entry)
+    @if ($entry && ! $readOnly)
         <section aria-labelledby="files-heading">
             <h2 id="files-heading" class="mb-2.5">Files <span class="ml-1 text-sm font-normal text-slate-soft">{{ $entry->attachments->count() }}</span></h2>
             @if ($entry->attachments->isNotEmpty())

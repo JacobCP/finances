@@ -115,7 +115,9 @@ class EntryLine
         $lastUsed = Posting::query()
             ->whereNotNull('account_id')
             ->whereHas('entry', fn ($entry) => $entry->where('kind', EntryKind::Transaction))
-            ->latest('id')
+            // By entry, not posting: editing an old transaction rewrites its
+            // postings, and that must not make its account the latest.
+            ->orderByDesc('entry_id')
             ->value('account_id');
 
         if ($lastUsed) {
