@@ -42,10 +42,10 @@ new class extends Component {
     public ?string $saved = null;
 
     #[Url]
-    public string $currency = '';
+    public $currency = '';
 
     #[Url]
-    public string $bucket = '';
+    public $bucket = '';
 
     #[Url]
     public $category = '';
@@ -54,10 +54,10 @@ new class extends Component {
     public $tag = '';
 
     #[Url]
-    public string $from = '';
+    public $from = '';
 
     #[Url]
-    public string $to = '';
+    public $to = '';
 
     public function clearFilters(): void
     {
@@ -191,12 +191,12 @@ new class extends Component {
             'loanList' => \App\Models\Loan::query()->where('envelope_id', $this->envelope->id)->orderBy('name')->get(),
             'cash' => collect(Currency::cases())->mapWithKeys(fn (Currency $c) => [$c->value => Balances::envelope($this->envelope->id, $c)]),
             'history' => \App\Support\EnvelopeHistory::rows($this->envelope->id, [
-                'currency' => in_array($this->currency, ['CAD', 'USD'], true) ? $this->currency : null,
-                'bucket' => in_array($this->bucket, ['cash', 'assets', 'loans'], true) ? $this->bucket : null,
+                'currency' => is_string($this->currency) && in_array($this->currency, ['CAD', 'USD'], true) ? $this->currency : null,
+                'bucket' => is_string($this->bucket) && in_array($this->bucket, ['cash', 'assets', 'loans'], true) ? $this->bucket : null,
                 'category' => is_numeric($this->category) ? (int) $this->category : null,
                 'tag' => is_numeric($this->tag) ? (int) $this->tag : null,
-                'from' => $this->validDate($this->from),
-                'to' => $this->validDate($this->to),
+                'from' => is_string($this->from) ? $this->validDate($this->from) : null,
+                'to' => is_string($this->to) ? $this->validDate($this->to) : null,
             ]),
             'filtered' => $this->currency !== '' || $this->bucket !== '' || $this->category !== '' || $this->tag !== '' || $this->from !== '' || $this->to !== '',
             'categories' => \App\Models\Category::query()->with('parent')->get()->sortBy(fn ($c) => $c->fullName())->values(),
@@ -285,8 +285,8 @@ new class extends Component {
                     @endforeach
                 </flux:select>
             @endif
-            <flux:input wire:model.live="from" type="date" label="From" size="sm" />
-            <flux:input wire:model.live="to" type="date" label="To" size="sm" />
+            <flux:input wire:model.change="from" type="date" label="From" size="sm" />
+            <flux:input wire:model.change="to" type="date" label="To" size="sm" />
             @if ($filtered)
                 <flux:button variant="ghost" size="sm" wire:click="clearFilters">Show everything</flux:button>
             @endif

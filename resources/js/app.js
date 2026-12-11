@@ -29,7 +29,10 @@ document.addEventListener('keydown', (event) => {
     }
 
     if (event.shiftKey || event.key.length !== 1) return;
-    const target = document.querySelector(`[data-shortcut="${CSS.escape(event.key.toLowerCase())}"]`);
+    // A row's own key (the Overview's Needs you) runs that row's command,
+    // filled in for it, ahead of the hint with the same key.
+    const key = CSS.escape(event.key.toLowerCase());
+    const target = document.querySelector(`[data-row-shortcut="${key}"]`) ?? document.querySelector(`[data-shortcut="${key}"]`);
     if (target) {
         event.preventDefault();
         target.click();

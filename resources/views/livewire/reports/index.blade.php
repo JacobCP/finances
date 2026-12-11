@@ -23,33 +23,42 @@ use Livewire\Volt\Component;
  */
 new #[Title('Reports · Finances')] class extends Component {
     #[Url]
-    public string $subject = 'networth';
+    public $subject = 'networth';
 
     /** @var list<string> */
     #[Url]
-    public array $buckets = ['cash', 'assets', 'loans'];
+    public $buckets = ['cash', 'assets', 'loans'];
 
     #[Url]
-    public string $currencies = 'apart';
+    public $currencies = 'apart';
 
     #[Url]
-    public string $range = '12m';
+    public $range = '12m';
 
     #[Url]
     public $entity = '';
 
     #[Url]
-    public string $period = 'month';
+    public $period = 'month';
 
     /** "", "investment:ID" or "group:ID". */
     #[Url]
-    public string $flow = '';
+    public $flow = '';
 
     #[On('ledger-changed')]
     public function refresh(): void {}
 
     public function with(): array
     {
+        foreach (['subject' => 'networth', 'currencies' => 'apart', 'range' => '12m', 'period' => 'month', 'flow' => ''] as $name => $default) {
+            if (! is_string($this->{$name})) {
+                $this->{$name} = $default;
+            }
+        }
+        if (! is_array($this->buckets)) {
+            $this->buckets = is_string($this->buckets) ? [$this->buckets] : [];
+        }
+
         $range = array_key_exists($this->range, Series::RANGES) ? $this->range : '12m';
         $entityId = is_numeric($this->entity) ? (int) $this->entity : null;
         $series = Series::monthly($this->subject, array_values(array_filter((array) $this->buckets, 'is_string')), $range, $entityId);
@@ -159,6 +168,9 @@ new #[Title('Reports · Finances')] class extends Component {
             @endif
         </div>
 
+        @if ($takesEntity && $entity !== '' && $entity !== null && $subject === 'networth')
+            <p class="text-xs text-slate">For one owner, net worth is their accounts only: assets and loans belong to envelopes, not to anyone's accounts.</p>
+        @endif
         @if ($takesBuckets)
             <fieldset class="flex flex-wrap items-center gap-4 text-sm">
                 <legend class="sr-only">Count</legend>
@@ -171,7 +183,9 @@ new #[Title('Reports · Finances')] class extends Component {
             </fieldset>
         @endif
 
-        @if ($series['values'] === [])
+        @if ($takesBuckets && array_filter((array) $buckets) === [])
+            <p class="rounded-md border border-rule bg-surface px-3.5 py-2.5 text-slate">Tick Cash, Assets or Loans to chart them.</p>
+        @elseif ($series['values'] === [])
             <p class="rounded-md border border-rule bg-surface px-3.5 py-2.5 text-slate">Nothing has moved here yet. Once entries are recorded, their balance over time shows here.</p>
         @elseif ($combined !== null)
             <x-line-chart :dates="$series['dates']" :points="$combined" currency="CAD" :label="$subjectLabel.', CAD and USD in CAD at each day’s rate'" />

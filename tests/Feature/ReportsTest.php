@@ -111,6 +111,12 @@ class ReportsTest extends TestCase
 
         $this->assertSame(50_700_000, Series::monthly('accounts')['values']['CAD'][11]);
         $this->assertSame(700_000, Series::monthly('accounts', entityId: $business->id)['values']['CAD'][11]);
+
+        // One owner's net worth is their accounts: assets are no one's.
+        $pine = Investment::factory()->create(['envelope_id' => $this->envelope->id, 'currency' => Currency::CAD]);
+        Ledger::setHoldingOpening($pine, 40_000_000, Carbon::parse('2026-06-10'));
+        $this->assertSame(700_000, Series::monthly('networth', entityId: $business->id)['values']['CAD'][11]);
+        $this->assertSame(90_700_000, Series::monthly('networth')['values']['CAD'][11]);
     }
 
     public function test_combined_turns_usd_into_cad_at_each_days_rate_and_leaves_gaps_without_one(): void
@@ -138,6 +144,7 @@ class ReportsTest extends TestCase
                     ['d' => '2026-12-10', 'FXUSDCAD' => ['v' => '1.3725']],
                     ['d' => 'bad', 'FXUSDCAD' => ['v' => '1.3']],
                 ]])
+                ->push(['observations' => [['d' => '2026-12-10', 'FXUSDCAD' => ['v' => '1.3800']]]])
                 ->push('down', 503),
         ]);
 
@@ -145,6 +152,10 @@ class ReportsTest extends TestCase
         $this->assertSame(1_372_500, Rates::on(Carbon::parse('2026-12-13')));
         $this->assertNull(Rates::on(Carbon::parse('2026-12-08')));
         Http::assertSent(fn ($request) => str_contains($request->url(), 'start_date=2026-12-01'));
+
+        // Fetching a day already kept updates it rather than failing.
+        $this->assertSame(1, Rates::fetch(Carbon::parse('2026-12-10')));
+        $this->assertSame(1_380_000, Rates::on(Carbon::parse('2026-12-10')));
 
         $this->assertSame(0, Rates::fetch());
         $this->assertSame(2, ExchangeRate::count());
@@ -171,7 +182,13 @@ class ReportsTest extends TestCase
             ->assertSee('Pine Street')
             ->set('period', 'year')
             ->assertSee('2026')
+            ->set('subject', 'networth')
+            ->set('buckets', [])
+            ->assertSee('Tick Cash, Assets or Loans to chart them.')
             ->set('subject', 'nonsense')
             ->assertSee('Nothing has moved here yet.');
+
+        // A mangled address opens the page rather than failing.
+        $this->get('/reports?buckets=cash&range[]=x')->assertOk();
     }
 }

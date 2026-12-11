@@ -37,13 +37,17 @@ new #[Title('Overview · Finances')] class extends Component {
         @if ($needs === [])
             <p class="rounded-md border border-rule bg-surface px-3.5 py-2.5 text-slate">Nothing needs you.</p>
         @else
+            {{-- A key belongs to one row only: the first that carries it. --}}
+            @php($bound = [])
             <ul class="rounded-md border border-rule bg-surface">
                 @foreach ($needs as $row)
+                    @php($key = $row['key'] && ! in_array($row['key'], $bound, true) ? $row['key'] : null)
+                    @php($bound[] = $key)
                     <li class="border-t border-rule first:border-t-0" data-need="{{ $row['id'] }}">
                         <a
                             href="{{ $row['url'] }}"
                             class="grid grid-cols-[minmax(0,1fr)_auto_12px] items-center gap-3 px-3.5 py-2.5 hover:bg-surface-2 desk:grid-cols-[minmax(0,1fr)_150px_28px]"
-                            @if (in_array($row['key'], ['t', 'd'], true)) data-shortcut="{{ $row['key'] }}" @endif
+                            @if ($key) data-row-shortcut="{{ $key }}" @endif
                             wire:navigate
                         >
                             <span class="min-w-0">
@@ -59,8 +63,8 @@ new #[Title('Overview · Finances')] class extends Component {
                                 @endforeach
                             </span>
                             <span class="hidden justify-self-end desk:block">
-                                @if ($row['key'])
-                                    <kbd class="keycap">{{ strtoupper($row['key']) }}</kbd>
+                                @if ($key)
+                                    <kbd class="keycap">{{ strtoupper($key) }}</kbd>
                                 @endif
                             </span>
                             <span class="text-slate-soft desk:hidden" aria-hidden="true">›</span>

@@ -240,4 +240,4 @@ eleven-shade palette by hand.
 its listed name exists, so a new page needs only its route. The accounts rail
 is the Volt component `accounts-rail`; it and every ledger page redraw on the
 `ledger-changed` event, which anything that writes entries dispatches. The
-command bar is the Volt component `command-bar`, and `resources/js/app.js` binds `/` and the hint keys.
+command bar is the Volt component `command-bar`, and `resources/js/app.js` binds `/`, the hint keys and a row's own key (`data-row-shortcut`, ahead of the hint).

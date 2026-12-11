@@ -55,7 +55,10 @@ class Rates
             if (! is_string($date) || ! preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || $rate === null) {
                 continue;
             }
-            ExchangeRate::query()->updateOrCreate(['date' => $date], ['rate' => $rate]);
+            // Matched by day, since the column comes back with a time on
+            // some databases and an exact match would insert a second row.
+            $kept = ExchangeRate::query()->whereDate('date', $date)->first();
+            $kept ? $kept->update(['rate' => $rate]) : ExchangeRate::query()->create(['date' => $date, 'rate' => $rate]);
             $written++;
         }
 

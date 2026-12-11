@@ -129,8 +129,9 @@ class OverviewTest extends TestCase
             ->assertOk()
             ->assertSee('156.18 to place')
             ->assertSeeInOrder(['Needs you', 'Place 2 new transactions', 'Take ma’aser', 'Presents is overspent', 'Harbour Condo: Second deposit is due', '2 to-dos due this week'])
-            ->assertSee('data-shortcut="t"', false)
-            ->assertSee('data-shortcut="d"', false)
+            ->assertSee('data-row-shortcut="t"', false)
+            ->assertSee('data-row-shortcut="d"', false)
+            ->assertSee('data-row-shortcut="m"', false)
             ->assertDontSee('Nothing needs you.');
     }
 }

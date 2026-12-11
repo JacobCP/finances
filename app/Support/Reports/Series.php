@@ -20,7 +20,8 @@ use Illuminate\Support\Carbon;
  * A subject is "networth", "accounts", "account:ID", "envelope:ID",
  * "investments", "group:ID" or "investment:ID". Net worth is every
  * account's balance (Cash) plus the envelopes' Assets and Loans; buckets
- * pick which of the three count, for net worth and an envelope.
+ * pick which of the three count, for net worth and an envelope. Net worth
+ * for one entity is its accounts only: Assets and Loans are no one's.
  */
 class Series
 {
@@ -119,7 +120,9 @@ class Series
                     $q->orWhere(fn (Builder $a) => $a->whereNotNull('postings.account_id')
                         ->when($entityId, fn ($w) => $w->whereIn('postings.account_id', fn ($s) => $s->select('id')->from('accounts')->where('entity_id', $entityId))));
                 }
-                $holding = array_values(array_intersect(['assets', 'loans'], $buckets));
+                // Assets and Loans belong to envelopes, not to anyone's
+                // accounts, so one entity's net worth is its accounts alone.
+                $holding = $entityId ? [] : array_values(array_intersect(['assets', 'loans'], $buckets));
                 if ($holding !== []) {
                     $q->orWhere(fn (Builder $e) => $e->whereNotNull('postings.envelope_id')->whereIn('postings.bucket', $holding));
                 }
