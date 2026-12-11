@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\Entry;
+use App\Models\Todo;
 use Illuminate\Support\Facades\Route;
 
 /**
@@ -15,7 +16,7 @@ use Illuminate\Support\Facades\Route;
  * adds its page by defining a route with the name listed here; nothing in the
  * layout changes. Counts (Review 7, To-dos 2) come from `counts()`; Review's
  * is what waits to be placed, Ma'aser's the incomes with ma'aser still to
- * take, and later parts add theirs.
+ * take, To-dos' those due within the week, overdue included.
  */
 class Navigation
 {
@@ -71,6 +72,7 @@ class Navigation
         return [
             'review' => Entry::query()->waiting()->count(),
             'maaser' => Maaser::owingCount(),
+            'todos' => Todo::query()->dueSoon()->count(),
         ];
     }
 

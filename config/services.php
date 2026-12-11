@@ -47,7 +47,7 @@ return [
         'client_id' => env('PLAID_CLIENT_ID'),
         'secret' => env('PLAID_SECRET'),
         'env' => env('PLAID_ENV', 'sandbox'),
-        'country_codes' => array_values(array_filter(explode(',', (string) env('PLAID_COUNTRY_CODES', 'CA,US')))),
+        'country_codes' => array_values(array_filter(array_map(fn ($code) => strtoupper(trim($code)), explode(',', (string) env('PLAID_COUNTRY_CODES', 'CA,US'))))),
         'redirect_uri' => env('PLAID_REDIRECT_URI'),
     ],
 

@@ -129,6 +129,8 @@ bar, weighed against the whole flow, not the latest snag.
     app/Support/Rate.php            an exchange rate, CAD per USD, in millionths
     app/Support/Investments.php     an investment's value, returns (XIRR), promised
     app/Support/Loans.php           what loans still owe; closed at zero
+    app/Support/Overview.php, Reports/  Needs you; charts and cash flow
+    app/Support/Rates.php           the day's CAD/USD rate, for combined views only
     app/Providers/AppServiceProvider.php  escapes email Markdown (keep it)
     app/Filament/                   admin panel resources
     app/Providers/Filament/AdminPanelProvider.php  panel config and colours
@@ -238,4 +240,4 @@ eleven-shade palette by hand.
 its listed name exists, so a new page needs only its route. The accounts rail
 is the Volt component `accounts-rail`; it and every ledger page redraw on the
 `ledger-changed` event, which anything that writes entries dispatches. The
-command bar is the Volt component `command-bar`, and `resources/js/app.js` binds `/` and the hint keys.
+command bar is the Volt component `command-bar`, and `resources/js/app.js` binds `/`, the hint keys and a row's own key (`data-row-shortcut`, ahead of the hint).

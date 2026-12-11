@@ -188,7 +188,7 @@ class Ledger
 
         $currencies = $originals->map(fn (Entry $e) => static::currencyOf($e))->unique();
         if ($currencies->count() !== 1) {
-            throw new InvalidArgumentException('A combined line keeps one currency.');
+            throw new InvalidArgumentException('Combine transactions in one currency only. Untick the others.');
         }
 
         return DB::transaction(function () use ($originals, $payee) {
@@ -795,7 +795,7 @@ class Ledger
         // investment's.
         if ($entry->kind === EntryKind::Revaluation) {
             return $entry->postings()->first()?->currency
-                ?? throw new InvalidArgumentException('This valuation has no posting.');
+                ?? throw new InvalidArgumentException('This valuation has no amount. Enter its value again on the investment’s page.');
         }
 
         $posting = $entry->kind->holdsOriginals()
@@ -803,7 +803,7 @@ class Ledger
             : $entry->postings()->whereNotNull('account_id')->first();
 
         if (! $posting) {
-            throw new InvalidArgumentException('This entry has no account side.');
+            throw new InvalidArgumentException('This entry has no account. Open it and pick the account it came through.');
         }
 
         return $posting->currency;
@@ -1310,6 +1310,12 @@ class Ledger
                 ->exists();
             if ($linked) {
                 throw new InvalidArgumentException('Transactions are linked to it. Unlink them first; one with money through it stays.');
+            }
+
+            // A sold investment would place its Sold valuation again as each
+            // entry goes (restate), so it stops being sold first.
+            if ($holding instanceof Investment && $holding->sold_on !== null) {
+                Investment::query()->whereKey($holding->id)->update(['sold_on' => null]);
             }
 
             // Valuations first: deleting one restates the rest.

@@ -374,6 +374,43 @@ Done:
   still be saved until renamed); a rule's words are trimmed before the
   two-letter check; an envelope with rules, investments or loans is not
   deleted, and says why.
+- **Part 6 of the order, main screen, history, reports, charts, to-dos
+  (December 2026):** `/dashboard` is the mockup: the balance cards, Needs
+  you and the envelopes table (`x-envelope-table`, shared with
+  `/envelopes`). `App\Support\Overview::needsYou()` gives the rows, each
+  only while something is owed: transactions to place (the unplaced amount
+  per currency, R), accounts off from their balance check
+  (`Reconciliation::differences`), ma'aser still to take (T), each
+  envelope and currency below zero (M, opening `/moves/new` filled in to
+  bring it to zero), promised payments due within 30 days or past due, and
+  to-dos due within the week, overdue included (D). T and D are bound on
+  the Overview only, through `data-shortcut` on their rows; R and M there
+  run the hint's command. An envelope's page shows its full history
+  (`App\Support\EnvelopeHistory`): every Cash, Assets and Loans posting
+  with the running balance of that bucket and currency, the balance
+  counted over every posting so filters (currency, holding, category with
+  its subcategories, tag, dates, all in the address) hide rows without
+  changing it; the latest 500 rows are shown. `/reports` charts month-end
+  balances (`App\Support\Reports\Series`) for net worth (accounts plus
+  envelopes' Assets and Loans, each of the three optional), all accounts
+  or one (by entity), an envelope (by holding), all investments, a group
+  or one; one chart per currency, one axis each, drawn as inline SVG
+  (`x-line-chart`) with the figures in a table under it. "Combined, in
+  CAD" turns USD into CAD at each month end's real rate: the Bank of
+  Canada's daily rate, kept in `exchange_rates` by `rates:fetch` (daily,
+  queued `FetchExchangeRates`, `App\Support\Rates`; a day without one
+  takes the latest before it, and a month with none is a gap). The rate is
+  never used to write an entry. The investment cash-flow report
+  (`App\Support\Reports\CashFlow`) sums linked transactions' account
+  money by role per month, quarter or year, for all investments, a group
+  or one, per currency. `/todos` is the list (`todos`: title, optional due
+  day, done day, and an optional investment, loan or transaction that
+  loses the link, never the item, when deleted); investment, loan and
+  transaction pages have "Add a to-do" (`?investment=`, `?loan=`,
+  `?entry=`). The nav count on To-dos is what is due within the week.
+  Not built: nightly backups, which are Laravel Cloud's database setting
+  rather than code (DEPLOY.md), and "Bank feeds synced" at the foot of the
+  accounts rail.
 
 The look (AGENTS.md's design direction) is set before step 6's screens are
 built, and checked on each screen after.

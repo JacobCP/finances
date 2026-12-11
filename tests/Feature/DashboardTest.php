@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Support\Navigation;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -40,21 +41,14 @@ class DashboardTest extends TestCase
             ->assertSee('No accounts yet.');
     }
 
-    public function test_the_nav_links_only_pages_that_exist(): void
+    public function test_the_nav_links_every_page_once_all_exist(): void
     {
         $html = $this->actingAs(User::factory()->create())->get('/dashboard')->assertOk()->getContent();
 
-        $this->assertStringContainsString('href="'.url('/dashboard').'"', $html);
         $this->assertStringContainsString('aria-current="page"', $html);
-        // No page for these yet, so no link to one: a nav entry never 404s.
-        $this->assertStringNotContainsString('href="'.url('/reports').'"', $html);
-        // The pages built so far are in.
-        $this->assertStringContainsString('href="'.url('/investments').'"', $html);
-        $this->assertStringContainsString('href="'.url('/loans').'"', $html);
-        $this->assertStringContainsString('href="'.url('/review').'"', $html);
-        $this->assertStringContainsString('href="'.url('/envelopes').'"', $html);
-        $this->assertStringContainsString('href="'.url('/accounts').'"', $html);
-        $this->assertStringContainsString('href="'.url('/transactions').'"', $html);
+        foreach (Navigation::all() as $item) {
+            $this->assertStringContainsString('href="'.route($item['route']).'"', $html, $item['label'].' is not linked.');
+        }
     }
 
     public function test_admin_is_offered_only_to_an_admin(): void

@@ -13,13 +13,16 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\On;
+use Livewire\Attributes\Url;
 use Livewire\Volt\Component;
 
 /*
  * One envelope: its Cash in each currency, its Assets and Loans when it has
  * any (with what its investments promise and what that leaves available),
- * its details and opening balances, and the latest entries that moved it. The full history with running
- * balances and filters is the history part's.
+ * its details and opening balances, and its history: every change to
+ * Cash, Assets and Loans with the running balance, filterable by currency,
+ * bucket, category, tag and date (App\Support\EnvelopeHistory). The
+ * filters live in the address.
  */
 new class extends Component {
     public Envelope $envelope;
@@ -37,6 +40,29 @@ new class extends Component {
     public string $opening_usd_date = '';
 
     public ?string $saved = null;
+
+    #[Url]
+    public $currency = '';
+
+    #[Url]
+    public $bucket = '';
+
+    #[Url]
+    public $category = '';
+
+    #[Url]
+    public $tag = '';
+
+    #[Url]
+    public $from = '';
+
+    #[Url]
+    public $to = '';
+
+    public function clearFilters(): void
+    {
+        $this->reset('currency', 'bucket', 'category', 'tag', 'from', 'to');
+    }
 
     public function mount(Envelope $envelope): void
     {
@@ -148,6 +174,11 @@ new class extends Component {
         $view->title($this->envelope->name.' · Finances');
     }
 
+    private function validDate(string $value): ?string
+    {
+        return preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) && strtotime($value) !== false ? $value : null;
+    }
+
     public function with(): array
     {
         $holdings = Balances::envelopeHoldings()[$this->envelope->id] ?? [];
@@ -159,15 +190,17 @@ new class extends Component {
             'investments' => \App\Models\Investment::query()->where('envelope_id', $this->envelope->id)->orderBy('name')->get(),
             'loanList' => \App\Models\Loan::query()->where('envelope_id', $this->envelope->id)->orderBy('name')->get(),
             'cash' => collect(Currency::cases())->mapWithKeys(fn (Currency $c) => [$c->value => Balances::envelope($this->envelope->id, $c)]),
-            'postings' => Posting::query()
-                ->where('envelope_id', $this->envelope->id)
-                ->where('bucket', Bucket::Cash)
-                ->join('entries', 'entries.id', '=', 'postings.entry_id')
-                ->orderByDesc('entries.date')->orderByDesc('entries.id')
-                ->select('postings.*')
-                ->with(['entry.postings.account', 'entry.postings.envelope', 'category.parent'])
-                ->limit(100)
-                ->get(),
+            'history' => \App\Support\EnvelopeHistory::rows($this->envelope->id, [
+                'currency' => is_string($this->currency) && in_array($this->currency, ['CAD', 'USD'], true) ? $this->currency : null,
+                'bucket' => is_string($this->bucket) && in_array($this->bucket, ['cash', 'assets', 'loans'], true) ? $this->bucket : null,
+                'category' => is_numeric($this->category) ? (int) $this->category : null,
+                'tag' => is_numeric($this->tag) ? (int) $this->tag : null,
+                'from' => is_string($this->from) ? $this->validDate($this->from) : null,
+                'to' => is_string($this->to) ? $this->validDate($this->to) : null,
+            ]),
+            'filtered' => $this->currency !== '' || $this->bucket !== '' || $this->category !== '' || $this->tag !== '' || $this->from !== '' || $this->to !== '',
+            'categories' => \App\Models\Category::query()->with('parent')->get()->sortBy(fn ($c) => $c->fullName())->values(),
+            'tags' => \App\Models\Tag::query()->orderBy('name')->get(),
         ];
     }
 }; ?>
@@ -223,46 +256,107 @@ new class extends Component {
         </section>
     @endif
 
-    <section aria-labelledby="entries-heading">
-        <h2 id="entries-heading" class="mb-2.5">Latest entries <span class="ml-1 text-sm font-normal text-slate-soft">{{ $postings->count() }}</span></h2>
-        @if ($postings->isEmpty())
-            <p class="rounded-md border border-rule bg-surface px-3.5 py-2.5 text-slate">Nothing has moved through this envelope yet. Type an entry ending in its name, such as 84.20 Kroger {{ $envelope->name }}.</p>
+    <section aria-labelledby="history-heading" class="grid gap-3">
+        <h2 id="history-heading">History <span class="ml-1 text-sm font-medium text-slate-soft">{{ $history['matched'] }}</span></h2>
+
+        <div class="flex flex-wrap items-end gap-3">
+            <flux:select wire:model.live="currency" label="Currency" size="sm">
+                <option value="">Both</option>
+                <option value="CAD">CAD</option>
+                <option value="USD">USD</option>
+            </flux:select>
+            <flux:select wire:model.live="bucket" label="Holding" size="sm">
+                <option value="">Cash, Assets and Loans</option>
+                <option value="cash">Cash</option>
+                <option value="assets">Assets</option>
+                <option value="loans">Loans</option>
+            </flux:select>
+            <flux:select wire:model.live="category" label="Category" size="sm">
+                <option value="">Any</option>
+                @foreach ($categories as $item)
+                    <option value="{{ $item->id }}">{{ $item->fullName() }}</option>
+                @endforeach
+            </flux:select>
+            @if ($tags->isNotEmpty())
+                <flux:select wire:model.live="tag" label="Tag" size="sm">
+                    <option value="">Any</option>
+                    @foreach ($tags as $item)
+                        <option value="{{ $item->id }}">{{ $item->name }}</option>
+                    @endforeach
+                </flux:select>
+            @endif
+            <flux:input wire:model.change="from" type="date" label="From" size="sm" />
+            <flux:input wire:model.change="to" type="date" label="To" size="sm" />
+            @if ($filtered)
+                <flux:button variant="ghost" size="sm" wire:click="clearFilters">Show everything</flux:button>
+            @endif
+        </div>
+
+        @if ($history['rows']->isEmpty())
+            <p class="rounded-md border border-rule bg-surface px-3.5 py-2.5 text-slate">
+                @if ($filtered)
+                    Nothing matches these filters. Widen them, or show everything.
+                @else
+                    Nothing has moved through this envelope yet. Type an entry ending in its name, such as 84.20 Kroger {{ $envelope->name }}.
+                @endif
+            </p>
         @else
             <div class="overflow-hidden rounded-md border border-rule bg-surface">
                 <table class="w-full">
                     <thead>
                         <tr class="border-b border-rule text-xs text-slate">
                             <th scope="col" class="px-3.5 py-2 text-left font-medium">Date</th>
-                            <th scope="col" class="px-3.5 py-2 text-left font-medium">Payee</th>
+                            <th scope="col" class="px-3.5 py-2 text-left font-medium">What</th>
                             <th scope="col" class="hidden px-3.5 py-2 text-left font-medium desk:table-cell">Category</th>
-                            <th scope="col" class="px-3.5 py-2 text-right font-medium">Amount</th>
+                            <th scope="col" class="px-3.5 py-2 text-right font-medium">Change</th>
+                            <th scope="col" class="px-3.5 py-2 text-right font-medium">Balance</th>
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach ($postings as $posting)
+                        @foreach ($history['rows'] as ['posting' => $posting, 'balance' => $balance])
+                            @php($entry = $posting->entry)
                             <tr class="border-b border-rule last:border-b-0 hover:bg-surface-2">
-                                <td class="figure whitespace-nowrap px-3.5 py-2 text-slate">{{ $posting->entry->date->format('M j') }}</td>
-                                <td class="px-3.5 py-2">
-                                    <a href="{{ $posting->entry->url() }}" class="hover:underline" wire:navigate>{{ match ($posting->entry->kind) {
+                                <td class="figure whitespace-nowrap px-3.5 py-2 align-top text-slate">{{ $entry->date->format('M j, Y') }}</td>
+                                <td class="px-3.5 py-2 align-top">
+                                    <a href="{{ $entry->url() }}" class="hover:underline" wire:navigate>{{ match ($entry->kind) {
                                         \App\Enums\EntryKind::Opening => 'Opening balance',
-                                        \App\Enums\EntryKind::Move => $posting->entry->payee ?? 'Envelope move',
-                                        \App\Enums\EntryKind::Exchange => 'Exchange '.$posting->entry->payee,
-                                        default => $posting->entry->payee ?? 'No payee',
+                                        \App\Enums\EntryKind::Move => $entry->payee ?? 'Envelope move',
+                                        \App\Enums\EntryKind::Exchange => 'Exchange '.$entry->payee,
+                                        \App\Enums\EntryKind::Revaluation => ($entry->investment?->name ?? 'Investment').': '.($entry->payee ?? 'new value'),
+                                        default => $entry->payee ?? 'No payee',
                                     } }}</a>
-                                    @if ($posting->entry->kind === \App\Enums\EntryKind::Move)
-                                        @php($other = $posting->entry->postings->first(fn ($p) => $p->id !== $posting->id))
+                                    @if ($posting->bucket !== \App\Enums\Bucket::Cash)
+                                        <span class="ml-1 text-xs text-slate">{{ $posting->bucket->getLabel() }}</span>
+                                    @endif
+                                    @if ($entry->kind === \App\Enums\EntryKind::Move)
+                                        @php($other = $entry->postings->first(fn ($p) => $p->id !== $posting->id))
                                         <span class="block text-xs text-slate">{{ $posting->amount < 0 ? 'Moved to' : 'Moved from' }} {{ $other?->envelope?->name }}</span>
                                     @elseif ($posting->description)
                                         <span class="block text-xs text-slate">{{ $posting->description }}</span>
+                                    @elseif ($posting->bucket === \App\Enums\Bucket::Loans && $entry->loan)
+                                        <span class="block text-xs text-slate">{{ $entry->loan->name }}</span>
+                                    @endif
+                                    @if ($posting->tags->isNotEmpty())
+                                        <span class="block text-xs text-slate">{{ $posting->tags->pluck('name')->implode(', ') }}</span>
                                     @endif
                                 </td>
-                                <td class="hidden px-3.5 py-2 text-slate desk:table-cell">{{ $posting->category?->fullName() ?? '–' }}</td>
-                                <td class="px-3.5 py-2 text-right"><x-money :cents="$posting->amount" :currency="$posting->currency" :tone="false" /></td>
+                                <td class="hidden px-3.5 py-2 align-top text-slate desk:table-cell">{{ $posting->category?->fullName() ?? '–' }}</td>
+                                <td class="px-3.5 py-2 text-right align-top"><x-money :cents="$posting->amount" :currency="$posting->currency" :tone="false" /></td>
+                                <td class="px-3.5 py-2 text-right align-top">
+                                    @if ($posting->bucket === \App\Enums\Bucket::Loans)
+                                        <span class="mr-1 text-xs text-slate">{{ $balance > 0 ? 'lent' : ($balance < 0 ? 'owed' : '') }}</span><x-money :cents="abs($balance)" :currency="$posting->currency" :tone="false" />
+                                    @else
+                                        <x-money :cents="$balance" :currency="$posting->currency" />
+                                    @endif
+                                </td>
                             </tr>
                         @endforeach
                     </tbody>
                 </table>
             </div>
+            @if ($history['matched'] > $history['rows']->count())
+                <p class="text-xs text-slate">Showing the latest {{ $history['rows']->count() }} of {{ $history['matched'] }}. Narrow the dates to see earlier ones.</p>
+            @endif
         @endif
     </section>
 

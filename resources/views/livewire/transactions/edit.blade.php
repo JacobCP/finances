@@ -546,7 +546,7 @@ new class extends Component {
 
 <div class="grid gap-8">
     <header>
-        <p class="text-xs text-slate"><a href="{{ route('transactions') }}" class="hover:text-ink" wire:navigate>Transactions</a></p>
+        <p class="flex justify-between gap-3 text-xs text-slate"><a href="{{ route('transactions') }}" class="hover:text-ink" wire:navigate>Transactions</a>@if ($entry)<a href="{{ route('todos', ['entry' => $entry->id]) }}" class="hover:text-ink" wire:navigate>Add a to-do</a>@endif</p>
         <h1 class="mt-1">
             @if (! $entry)
                 New transaction

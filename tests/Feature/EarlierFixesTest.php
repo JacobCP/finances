@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Account;
 use App\Models\Entity;
+use App\Models\Entry;
 use App\Models\Envelope;
 use App\Models\Investment;
 use App\Models\Rule;
@@ -96,5 +97,28 @@ class EarlierFixesTest extends TestCase
             ->assertHasErrors('delete');
 
         $this->assertModelExists($investment->envelope);
+    }
+
+    public function test_a_sold_investment_can_be_deleted(): void
+    {
+        $investment = Investment::factory()->create(['name' => 'Old flat']);
+        Ledger::setHoldingOpening($investment, 100_000_00, Carbon::parse('2025-01-01'));
+        Ledger::markSold($investment, Carbon::parse('2026-06-01'));
+
+        Ledger::deleteHolding($investment->fresh());
+
+        $this->assertNull(Investment::find($investment->id));
+        $this->assertSame(0, Entry::query()->where('investment_id', $investment->id)->count());
+    }
+
+    public function test_combining_across_currencies_says_what_to_do(): void
+    {
+        $cad = Account::factory()->create(['currency' => 'CAD']);
+        $usd = Account::factory()->create(['currency' => 'USD']);
+        $a = Ledger::recordTransaction($cad, Carbon::parse('2026-12-01'), 'A', -1_000);
+        $b = Ledger::recordTransaction($usd, Carbon::parse('2026-12-01'), 'B', -1_000);
+
+        $this->expectExceptionMessage('Combine transactions in one currency only.');
+        Ledger::combine(collect([$a, $b]));
     }
 }
