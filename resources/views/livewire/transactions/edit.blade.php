@@ -77,7 +77,10 @@ new class extends Component {
             return;
         }
 
-        if ($entry?->exists && ($entry->kind->holdsOriginals() || $entry->kind->isBetweenEnvelopes())) {
+        // A valuation, and an investment's or loan's opening, have no
+        // account side: they live on the investment's or loan's page.
+        if ($entry?->exists && ($entry->kind->holdsOriginals() || $entry->kind->isBetweenEnvelopes()
+            || $entry->kind === EntryKind::Revaluation || ($entry->kind === EntryKind::Opening && $entry->isLinked()))) {
             $this->redirect($entry->url(), navigate: true);
 
             return;
@@ -96,7 +99,9 @@ new class extends Component {
             $this->amount = $accountSide ? Money::input(abs($total)) : '';
             $sign = $total > 0 ? 1 : -1;
 
-            foreach ($entry->postings->whereNotNull('envelope_id') as $posting) {
+            // Cash only: an investment's or loan's Assets or Loans posting is
+            // written again from the account side, never a split.
+            foreach ($entry->postings->whereNotNull('envelope_id')->where('bucket', \App\Enums\Bucket::Cash) as $posting) {
                 $this->splits[] = [
                     'envelope_id' => $posting->envelope_id,
                     'amount' => Money::input($sign * $posting->amount),
@@ -300,9 +305,7 @@ new class extends Component {
             try {
                 Ledger::updateTransaction($this->entry, $account, $date, $payee, $total, array_values($splits), $notes);
             } catch (InvalidArgumentException $error) {
-                $this->addError('account_id', $this->entry->combinedLine?->kind === EntryKind::Transfer
-                    ? $error->getMessage()
-                    : 'Its combined line is kept in another currency. Take it out of the line first, then change the account.');
+                $this->addError('account_id', $error->getMessage());
 
                 return;
             }
@@ -553,6 +556,11 @@ new class extends Component {
                 {{ $entry->payee ?? 'Transaction' }}
             @endif
         </h1>
+        @if ($entry?->investment)
+            <p class="mt-1 text-sm text-slate">{{ $entry->investment_role?->getLabel() }} for <a href="{{ route('investments.show', $entry->investment) }}" class="underline underline-offset-2 hover:text-ink" wire:navigate>{{ $entry->investment->name }}</a>. Unlink it there.</p>
+        @elseif ($entry?->loan)
+            <p class="mt-1 text-sm text-slate">{{ \App\Support\Ledger::isLoanPayment($entry->loan, $entry->realAmount()) ? 'A payment on' : 'Money for' }} the loan <a href="{{ route('loans.show', $entry->loan) }}" class="underline underline-offset-2 hover:text-ink" wire:navigate>{{ $entry->loan->name }}</a>. Unlink it there.</p>
+        @endif
     </header>
 
     @if ($readOnly)

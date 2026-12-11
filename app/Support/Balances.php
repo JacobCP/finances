@@ -61,6 +61,31 @@ class Balances
         return $cash;
     }
 
+    /**
+     * Every envelope's Assets and Loans, keyed by envelope id, then bucket,
+     * then currency code. Only those with any appear.
+     *
+     * @return array<int, array<string, array<string, int>>>
+     */
+    public static function envelopeHoldings(): array
+    {
+        $holdings = [];
+
+        Posting::query()
+            ->whereNotNull('envelope_id')
+            ->whereIn('bucket', [Bucket::Assets, Bucket::Loans])
+            ->selectRaw('envelope_id, bucket, currency, sum(amount) as total')
+            ->groupBy('envelope_id', 'bucket', 'currency')
+            ->get()
+            ->each(function ($row) use (&$holdings) {
+                if ((int) $row->total !== 0) {
+                    $holdings[$row->envelope_id][$row->bucket->value][$row->currency->value] = (int) $row->total;
+                }
+            });
+
+        return $holdings;
+    }
+
     /** One envelope's Cash in one currency, as of the end of a day if given. */
     public static function envelope(int $envelopeId, Currency $currency, ?CarbonInterface $asOf = null): int
     {

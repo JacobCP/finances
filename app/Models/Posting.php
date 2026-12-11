@@ -64,7 +64,8 @@ class Posting extends Model
 
     /**
      * Envelope postings that count as income: an income category, on an
-     * ordinary transaction or a combined line. An opening balance never does, so it never
+     * ordinary transaction, a combined line or an investment's valuation
+     * (virtual income or loss). An opening balance never does, so it never
      * triggers ma'aser and never counts toward a return.
      *
      * @param  Builder<Posting>  $query
@@ -72,7 +73,7 @@ class Posting extends Model
     public function scopeIncome(Builder $query): void
     {
         $query->whereNotNull('envelope_id')
-            ->whereHas('entry', fn (Builder $entry) => $entry->whereIn('kind', [EntryKind::Transaction, EntryKind::Combined]))
+            ->whereHas('entry', fn (Builder $entry) => $entry->whereIn('kind', [EntryKind::Transaction, EntryKind::Combined, EntryKind::Revaluation]))
             ->whereHas('category', fn (Builder $category) => $category->where('kind', CategoryKind::Income));
     }
 }

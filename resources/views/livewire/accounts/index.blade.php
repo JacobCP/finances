@@ -59,7 +59,7 @@ new #[Title('Accounts · Finances')] class extends Component {
     public function rules(): array
     {
         return [
-            'name' => ['required', 'string', 'max:100'],
+            'name' => ['required', 'string', 'max:100', new \App\Rules\UniqueName('accounts', 'There is already an account by that name. Pick another, such as one with the last four digits.')],
             'entity_id' => ['required', 'exists:entities,id'],
             'kind' => ['required', Rule::enum(AccountKind::class)],
             'currency' => ['required', Rule::enum(Currency::class)],
@@ -99,6 +99,8 @@ new #[Title('Accounts · Finances')] class extends Component {
 
     public function addAccount(): void
     {
+        // The command bar finds an account by its name, so two can't share one.
+        $this->name = \App\Support\Name::clean($this->name);
         $this->validate(array_intersect_key($this->rules(), array_flip([
             'name', 'entity_id', 'kind', 'currency', 'usual_envelope_id', 'standing', 'opening', 'opening_date',
         ])));

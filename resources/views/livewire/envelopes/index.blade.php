@@ -16,7 +16,8 @@ use Livewire\Volt\Component;
 /*
  * Envelopes: the balance check per currency, then every envelope's Cash in
  * CAD and USD with the total. Negative is allowed and shown in red. Assets
- * and Loans columns come with investments and loans.
+ * (investments' value) and Loans (lent or owed) show on wide screens once
+ * any envelope has them; on a phone they are on each envelope's page.
  */
 new #[Title('Envelopes · Finances')] class extends Component {
     public bool $adding = false;
@@ -99,9 +100,21 @@ new #[Title('Envelopes · Finances')] class extends Component {
             $totals[$currency->value] = array_sum(array_map(fn ($row) => $row[$currency->value] ?? 0, $cash));
         }
 
+        $holdings = Balances::envelopeHoldings();
+        $assetTotals = [];
+        foreach ($holdings as $row) {
+            foreach ($row['assets'] ?? [] as $code => $amount) {
+                $assetTotals[$code] = ($assetTotals[$code] ?? 0) + $amount;
+            }
+        }
+
         return [
             'envelopes' => $envelopes,
             'cash' => $cash,
+            'holdings' => $holdings,
+            'assetTotals' => $assetTotals,
+            'hasAssets' => collect($holdings)->contains(fn ($row) => isset($row['assets'])),
+            'hasLoans' => collect($holdings)->contains(fn ($row) => isset($row['loans'])),
             'totals' => $totals,
             'check' => Balances::check(),
         ];
@@ -155,6 +168,12 @@ new #[Title('Envelopes · Finances')] class extends Component {
                             <th scope="col" class="px-3.5 py-2 text-left font-medium">Envelope</th>
                             <th scope="col" class="px-3.5 py-2 text-right font-medium">Cash CAD</th>
                             <th scope="col" class="px-3.5 py-2 text-right font-medium">Cash USD</th>
+                            @if ($hasAssets)
+                                <th scope="col" class="hidden px-3.5 py-2 text-right font-medium desk:table-cell">Assets</th>
+                            @endif
+                            @if ($hasLoans)
+                                <th scope="col" class="hidden px-3.5 py-2 text-right font-medium desk:table-cell">Loans</th>
+                            @endif
                         </tr>
                     </thead>
                     <tbody>
@@ -168,6 +187,24 @@ new #[Title('Envelopes · Finances')] class extends Component {
                                 </td>
                                 <td class="px-3.5 py-2 text-right"><x-money :cents="$cash[$envelope->id]['CAD'] ?? null" /></td>
                                 <td class="px-3.5 py-2 text-right"><x-money :cents="$cash[$envelope->id]['USD'] ?? null" /></td>
+                                @if ($hasAssets)
+                                    <td class="hidden px-3.5 py-2 text-right desk:table-cell">
+                                        @forelse ($holdings[$envelope->id]['assets'] ?? [] as $code => $amount)
+                                            <span class="block"><x-money :cents="$amount" :currency="$code" /></span>
+                                        @empty
+                                            <x-money :cents="null" />
+                                        @endforelse
+                                    </td>
+                                @endif
+                                @if ($hasLoans)
+                                    <td class="hidden px-3.5 py-2 text-right desk:table-cell">
+                                        @forelse ($holdings[$envelope->id]['loans'] ?? [] as $code => $amount)
+                                            <span class="block"><span class="mr-1 text-xs text-slate">{{ $amount > 0 ? 'lent' : 'owed' }}</span><x-money :cents="abs($amount)" :currency="$code" :tone="false" /></span>
+                                        @empty
+                                            <x-money :cents="null" />
+                                        @endforelse
+                                    </td>
+                                @endif
                             </tr>
                         @endforeach
                     </tbody>
@@ -176,10 +213,23 @@ new #[Title('Envelopes · Finances')] class extends Component {
                             <td class="px-3.5 py-2">In envelopes</td>
                             <td class="px-3.5 py-2 text-right"><x-money :cents="$totals['CAD']" /></td>
                             <td class="px-3.5 py-2 text-right"><x-money :cents="$totals['USD']" /></td>
+                            @if ($hasAssets)
+                                <td class="hidden px-3.5 py-2 text-right desk:table-cell">
+                                    @foreach ($assetTotals as $code => $amount)
+                                        <span class="block"><x-money :cents="$amount" :currency="$code" /></span>
+                                    @endforeach
+                                </td>
+                            @endif
+                            @if ($hasLoans)
+                                <td class="hidden px-3.5 py-2 text-right desk:table-cell"><x-money :cents="null" /></td>
+                            @endif
                         </tr>
                     </tfoot>
                 </table>
             </div>
+            @if ($hasAssets || $hasLoans)
+                <p class="mt-2 text-xs text-slate desk:hidden">Assets and loans are on each envelope's page.</p>
+            @endif
         </section>
     @endif
 </div>

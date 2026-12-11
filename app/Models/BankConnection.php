@@ -19,7 +19,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class BankConnection extends Model
 {
-    protected $fillable = ['provider', 'institution', 'credentials', 'item_id', 'cursor', 'feed_accounts', 'ignored', 'status', 'last_error', 'last_synced_at'];
+    protected $fillable = ['provider', 'institution', 'credentials', 'item_id', 'cursor', 'feed_accounts', 'ignored', 'status', 'last_error', 'last_synced_at', 'resets'];
 
     protected $hidden = ['credentials', 'cursor'];
 

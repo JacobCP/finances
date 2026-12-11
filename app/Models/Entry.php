@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Enums\EntryKind;
+use App\Enums\InvestmentRole;
+use App\Support\Ledger;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -23,6 +25,7 @@ class Entry extends Model
     protected $fillable = [
         'kind', 'date', 'payee', 'notes', 'external_id', 'file_import_id', 'combined_id', 'rate',
         'maaser_rate', 'maaser_amount', 'maaser_deduction', 'maaser_deduction_reason', 'maaser_for_id', 'covers_id',
+        'investment_id', 'investment_role', 'valuation', 'loan_id', 'loan_interest',
     ];
 
     protected function casts(): array
@@ -34,6 +37,9 @@ class Entry extends Model
             'maaser_rate' => 'integer',
             'maaser_amount' => 'integer',
             'maaser_deduction' => 'integer',
+            'investment_role' => InvestmentRole::class,
+            'valuation' => 'integer',
+            'loan_interest' => 'integer',
         ];
     }
 
@@ -49,6 +55,12 @@ class Entry extends Model
         // A combined line with no originals left would hold envelope money
         // that no account has, so it goes with its last original.
         static::deleted(function (Entry $entry) {
+            // An investment's later valuations are worked out from what
+            // came before them, this entry included.
+            if ($entry->investment_id !== null && ($investment = Investment::find($entry->investment_id))) {
+                Ledger::restate($investment);
+            }
+
             if ($entry->combined_id === null) {
                 return;
             }
@@ -91,6 +103,13 @@ class Entry extends Model
     /** The page that shows this entry, whatever its kind. */
     public function url(): string
     {
+        if ($this->kind === EntryKind::Revaluation || ($this->kind === EntryKind::Opening && $this->investment_id !== null)) {
+            return route('investments.show', $this->investment_id);
+        }
+        if ($this->kind === EntryKind::Opening && $this->loan_id !== null) {
+            return route('loans.show', $this->loan_id);
+        }
+
         return match ($this->kind) {
             EntryKind::Combined => route('combined.show', $this),
             EntryKind::Transfer => route('transfers.show', $this),
@@ -143,6 +162,24 @@ class Entry extends Model
     public function covered(): BelongsTo
     {
         return $this->belongsTo(Entry::class, 'covers_id');
+    }
+
+    /** @return BelongsTo<Investment, $this> */
+    public function investment(): BelongsTo
+    {
+        return $this->belongsTo(Investment::class);
+    }
+
+    /** @return BelongsTo<Loan, $this> */
+    public function loan(): BelongsTo
+    {
+        return $this->belongsTo(Loan::class);
+    }
+
+    /** Whether it is tied to an investment or a loan. */
+    public function isLinked(): bool
+    {
+        return $this->investment_id !== null || $this->loan_id !== null;
     }
 
     /** @return BelongsTo<FileImport, $this> */

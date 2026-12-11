@@ -80,6 +80,9 @@ new #[Title('Rules · Finances')] class extends Component {
 
     public function save(): void
     {
+        // Trimmed first, so "  a " can't pass as two letters.
+        $this->match = trim($this->match);
+        $this->payee = trim($this->payee);
         $this->validate();
 
         $fields = [

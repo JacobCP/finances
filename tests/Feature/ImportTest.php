@@ -93,6 +93,19 @@ class ImportTest extends TestCase
         $this->assertSame(4, Entry::count());
     }
 
+    public function test_a_csv_with_decimal_commas_imports_at_the_right_amount(): void
+    {
+        $account = Account::factory()->create();
+        $csv = "Date;Description;Amount\n2026-12-02;KROGER;-84,20\n2026-12-03;PAYROLL;\"1.234,56\"\n2026-12-04;RENT;\"1,234\"\n";
+
+        $this->upload($account, 'bank.csv', $csv)->call('import')->assertHasNoErrors();
+
+        $this->assertSame(-8420, Entry::where('payee', 'KROGER')->sole()->realAmount());
+        $this->assertSame(123456, Entry::where('payee', 'PAYROLL')->sole()->realAmount());
+        // A comma before three digits still separates thousands.
+        $this->assertSame(123400, Entry::where('payee', 'RENT')->sole()->realAmount());
+    }
+
     public function test_an_overlapping_csv_adds_only_the_new_lines(): void
     {
         $account = Account::factory()->create();
