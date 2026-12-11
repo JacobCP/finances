@@ -3,13 +3,17 @@
 namespace App\Enums;
 
 /**
- * What an entry is. Later parts add move and exchange.
+ * What an entry is.
  *
  * An opening balance sets a starting amount. It is never income: it never
  * triggers ma'aser and never counts toward a return.
  *
  * A combined line holds the envelope side for several bank transactions,
  * its originals, which keep their own account side and point at it.
+ *
+ * A move and an exchange touch envelopes only, never an account: a move is
+ * two envelope postings in one currency, an exchange four in two. Neither
+ * changes a real balance, and neither is ever income.
  */
 enum EntryKind: string
 {
@@ -18,6 +22,8 @@ enum EntryKind: string
     case Combined = 'combined';
     case Transfer = 'transfer';
     case Correction = 'correction';
+    case Move = 'move';
+    case Exchange = 'exchange';
 
     public function getLabel(): string
     {
@@ -27,6 +33,8 @@ enum EntryKind: string
             self::Combined => 'Combined line',
             self::Transfer => 'Transfer',
             self::Correction => 'Correction',
+            self::Move => 'Envelope move',
+            self::Exchange => 'Currency exchange',
         };
     }
 
@@ -40,5 +48,11 @@ enum EntryKind: string
     public function isPlacedLikeATransaction(): bool
     {
         return $this === self::Transaction || $this === self::Correction;
+    }
+
+    /** Whether this entry moves money between envelopes and touches no account. */
+    public function isBetweenEnvelopes(): bool
+    {
+        return $this === self::Move || $this === self::Exchange;
     }
 }

@@ -20,13 +20,14 @@ class Entry extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['kind', 'date', 'payee', 'notes', 'external_id', 'file_import_id', 'combined_id'];
+    protected $fillable = ['kind', 'date', 'payee', 'notes', 'external_id', 'file_import_id', 'combined_id', 'rate'];
 
     protected function casts(): array
     {
         return [
             'kind' => EntryKind::class,
             'date' => 'date',
+            'rate' => 'decimal:6',
         ];
     }
 
@@ -79,6 +80,18 @@ class Entry extends Model
                     .' <> (select coalesce(sum(p.amount), 0) from postings p where p.entry_id = entries.id and p.envelope_id is not null and p.bucket = ?)',
                     ['cash'],
                 )));
+    }
+
+    /** The page that shows this entry, whatever its kind. */
+    public function url(): string
+    {
+        return match ($this->kind) {
+            EntryKind::Combined => route('combined.show', $this),
+            EntryKind::Transfer => route('transfers.show', $this),
+            EntryKind::Move => route('moves.show', $this),
+            EntryKind::Exchange => route('exchanges.show', $this),
+            default => route('transactions.show', $this),
+        };
     }
 
     /** @return HasMany<Entry, $this> */

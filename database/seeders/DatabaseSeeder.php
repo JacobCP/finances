@@ -16,6 +16,7 @@ use App\Models\Tag;
 use App\Models\User;
 use App\Support\Balances;
 use App\Support\Ledger;
+use App\Support\Rate;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
 
@@ -111,5 +112,10 @@ class DatabaseSeeder extends Seeder
             $opening = Ledger::opening($savings, Currency::from($code))->postings->first()->amount;
             Ledger::setOpening($savings, Currency::from($code), $opening + $check['toPlace'] - $unplaced, $start);
         }
+
+        // A move and an exchange touch envelopes only, so the balance check
+        // above stays as it is.
+        Ledger::recordMove($envelopes['Long Term Savings'], $envelopes['Set Aside: Car'], Currency::CAD, 500_00, $start->copy()->addDays(6), 'Winter tires');
+        Ledger::exchange($envelopes['Nonna Money'], Currency::USD, 1_000_00, Rate::parse('1.3725'), $savings, $start->copy()->addDays(9));
     }
 }

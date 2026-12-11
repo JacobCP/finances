@@ -126,6 +126,7 @@ bar, weighed against the whole flow, not the latest snag.
     app/Support/Transfers.php       which transactions look like a transfer
     app/Support/Reconciliation.php  the books against a bank or entered balance
     app/Support/Money.php           whole cents <-> "1,234.56"
+    app/Support/Rate.php            an exchange rate, CAD per USD, in millionths
     app/Providers/AppServiceProvider.php  escapes email Markdown (keep it)
     app/Filament/                   admin panel resources
     app/Providers/Filament/AdminPanelProvider.php  panel config and colours
