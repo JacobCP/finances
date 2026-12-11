@@ -60,8 +60,8 @@ for f in .env .env.example; do
   edit "$f: APP_NAME" "$f" "s|^APP_NAME=.*\$|APP_NAME=\"$name_sed\"|"
 done
 
-edit "sidebar wordmark" resources/views/components/app-logo.blade.php \
-  "s|\(font-semibold\">\)[^<]*\(</span>\)|\1$name_sed\2|"
+# The wordmark in the shell and on sign-in reads config('app.name'), so
+# APP_NAME above is the whole of it.
 
 # An app is never published, so the vendor half is a placeholder either way —
 # but leaving laravel/livewire-starter-kit there is how a rename looks unfinished.

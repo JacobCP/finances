@@ -1,14 +1,15 @@
 /* ---------------------------------------------------------------------------
-   Design tokens — PLACEHOLDER
+   Design tokens: Instrument
    The single source of truth for colour, type and shape.
 
-   These values are deliberately plain: they exist so the example renders, not
-   as a look to keep or to copy. An app's own look comes from its brief (the
-   Brief section of its spec in .specs/) — who arrives, what they should come
-   away with, how it should sound. Replace the values, rename anything that no
-   longer fits, delete this paragraph and say here what the direction is and
-   why. scripts/guard.sh fails while the word PLACEHOLDER above survives the
-   example being replaced.
+   Direction (settled with Jacob, December 2026; the whole of it is in
+   .specs/design.md, the mockup in .specs/design/overview.html): keyboard-first
+   and quiet, after Linear and Raycast. The command bar is the one loud thing
+   on every screen. One sans (Geist) and mono figures (Geist Mono), hairline
+   rules, no shadows on the page, and colour only for state: --ok for
+   balanced, --flag for something waiting, --alert for negative or wrong.
+   --signal blue is the command bar, focus and the primary action, never a
+   status. Light is :root, dark is .dark, and Flux sets .dark from the device.
 
    Do not hand-pick a hex value anywhere else in the app. If you need a colour
    that isn't here, add it here first and give it a name that says what it is
@@ -20,71 +21,88 @@
 
 :root {
   /* Surfaces, back to front */
-  --paper:      #f5f7fa;  /* page background */
-  --surface:    #ffffff;  /* cards, panels, table bodies */
-  --surface-2:  #eef1f6;  /* table headers, inset wells, hover rows */
-  --rule:       #e3e7ed;  /* every border in the app */
-  --rule-strong:#cbd3de;  /* dividers that need to read as structural */
+  --paper:      #f6f7f8;  /* page background */
+  --surface:    #ffffff;  /* panels, tables, the accounts rail */
+  --surface-2:  #eceff2;  /* active nav item, hover row, total row */
+  --rule:       #e2e6e9;  /* every border in the app */
+  --rule-strong:#c9d0d5;  /* keycap borders, the line above totals */
 
   /* Text */
-  --ink:        #101828;  /* headings and primary body */
-  --slate:      #475467;  /* secondary text, labels, help */
-  --slate-soft: #7b8698;  /* placeholders, disabled, timestamps */
+  --ink:        #161b1f;  /* primary text and figures */
+  --slate:      #48535a;  /* secondary text, labels, column heads */
+  --slate-soft: #66727a;  /* currency suffixes, empty cells, counts */
 
-  /* The one saturated colour: actions and focus. */
-  --signal:      #27418f;
-  --signal-hover:#1d3272;
-  --signal-wash: #e9edf9;  /* selected row, active nav, quiet badge fill */
+  /* The one saturated colour: the command bar, focus, the primary action. */
+  --signal:      #2f5fd0;
+  --signal-hover:#2550b4;
+  --signal-wash: #e8eefc;  /* focus ring around the command bar, selected row */
   --on-signal:   #ffffff;
 
-  /* State. Reserved for state — never decoration. */
-  --flag:      #a97a06;  /* pending / queued / needs attention (text-safe) */
-  --flag-wash: #fbf3dc;
-  --ok:        #0f7b4f;
-  --ok-wash:   #e4f4ec;
-  --alert:     #b42318;
+  /* State. Reserved for state, never decoration. */
+  --ok:        #1d7a4e;  /* balanced */
+  --ok-wash:   #e4f3ea;
+  --flag:      #8a5a00;  /* needs attention: to place, to review, nav counts */
+  --flag-wash: #fbf1dc;
+  --alert:     #b3261e;  /* negative amounts, errors */
   --alert-wash:#fdeceb;
 
   /* Type. Named --type-* rather than --font-*: Tailwind owns the --font-*
      namespace, and a raw variable with the same name silently cancels the
-     theme entry that reads it. */
-  --type-display: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
-  --type-body:    "Public Sans", ui-sans-serif, system-ui, sans-serif;
-  --type-code:    "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+     theme entry that reads it. Display and body are one face on purpose.
+     Figures are mono; to try sans with tabular digits instead (the one open
+     question in .specs/design.md), point --type-figure at --type-body. */
+  --type-display: "Geist Sans", ui-sans-serif, system-ui, sans-serif;
+  --type-body:    "Geist Sans", ui-sans-serif, system-ui, sans-serif;
+  --type-code:    "Geist Mono", ui-monospace, SFMono-Regular, monospace;
+  --type-figure:  var(--type-code);
+
+  /* The type scale. Nothing below 11px, and 11px only on keycaps. */
+  --type-size-title:   22px;  /* a status line, a page title */
+  --type-size-heading: 15px;  /* section headings, the wordmark, the command bar */
+  --type-size-body:    14px;  /* body and row labels */
+  --type-size-figure:  13px;  /* mono figures */
+  --type-size-small:   12px;  /* sub-lines, column heads, currency suffixes */
+  --type-size-key:     11px;  /* keycaps */
+
+  /* Native controls and scrollbars follow the page, not the device, when
+     Settings > Appearance overrides it. */
+  color-scheme: light;
 
   /* Shape. */
-  --radius-xs: 2px;
-  --radius-sm: 4px;   /* buttons, inputs, selects, checkboxes */
-  --radius-md: 8px;   /* cards, panels, modals */
+  --radius-xs: 4px;   /* keycaps */
+  --radius-sm: 6px;   /* buttons, inputs, nav items */
+  --radius-md: 8px;   /* panels, cards, tables, the command bar */
   --radius-lg: 12px;  /* nothing yet; reach for it only if md is wrong */
 
-  /* Elevation: one shadow, only for things that float over the page. */
-  --shadow-overlay: 0 12px 32px -8px rgb(16 24 40 / 0.18),
-                    0 2px 6px -2px rgb(16 24 40 / 0.08);
+  /* Elevation: none on the page. Only the command palette, menus and modals. */
+  --shadow-overlay: 0 12px 32px -8px rgb(22 27 31 / 0.18),
+                    0 2px 6px -2px rgb(22 27 31 / 0.08);
 }
 
 .dark {
-  --paper:      #0e1218;
-  --surface:    #161c24;
-  --surface-2:  #1e252f;
-  --rule:       #262e39;
-  --rule-strong:#38424f;
+  color-scheme: dark;
 
-  --ink:        #e6e9ed;
-  --slate:      #98a2b3;
-  --slate-soft: #6b7686;
+  --paper:      #12171b;
+  --surface:    #182025;
+  --surface-2:  #222b31;
+  --rule:       #2a343b;
+  --rule-strong:#3a464e;
 
-  --signal:      #8fa5ee;
-  --signal-hover:#a8b9f3;
-  --signal-wash: #1b2440;
-  --on-signal:   #0e1218;
+  --ink:        #e6ebee;
+  --slate:      #b0bac0;
+  --slate-soft: #8f9ba3;
 
-  --flag:      #e8b923;
-  --flag-wash: #2c2413;
-  --ok:        #3dbe8b;
-  --ok-wash:   #10281f;
-  --alert:     #f97066;
-  --alert-wash:#2c1616;
+  --signal:      #8fb8ff;
+  --signal-hover:#a9c8ff;
+  --signal-wash: #1e2c3d;
+  --on-signal:   #0e1620;
+
+  --ok:        #7fcfa4;
+  --ok-wash:   #173026;
+  --flag:      #e8b860;
+  --flag-wash: #2e2615;
+  --alert:     #f2806f;
+  --alert-wash:#331a17;
 
   --shadow-overlay: 0 12px 32px -8px rgb(0 0 0 / 0.6),
                     0 2px 6px -2px rgb(0 0 0 / 0.4);
@@ -118,6 +136,13 @@
   --font-display: var(--type-display);
   --font-body:    var(--type-body);
   --font-mono:    var(--type-code);
+  --font-figure:  var(--type-figure);
+
+  --text-title:   var(--type-size-title);
+  --text-heading: var(--type-size-heading);
+  --text-body:    var(--type-size-body);
+  --text-figure:  var(--type-size-figure);
+  --text-small:   var(--type-size-small);
 
   --radius-xs: var(--radius-xs);
   --radius-sm: var(--radius-sm);
@@ -138,23 +163,22 @@
     background: var(--paper);
     color: var(--ink);
     font-family: var(--type-body);
-    font-size: 15px;
-    line-height: 1.55;
+    font-size: var(--type-size-body);
+    line-height: 1.5;
     -webkit-font-smoothing: antialiased;
   }
 
+  /* The scale in .specs/design.md: 22px for a status line and a page title,
+     15px/600 for section headings, 14px body. Bold (700) is never used. */
   h1, h2, h3, h4 {
     font-family: var(--type-display);
-    font-weight: 600;
     color: var(--ink);
     text-wrap: balance;
   }
-  /* Negative tracking only where the type is big enough to want it. Below
-     ~20px it closes the word gaps and the line reads as one long word. */
-  h1 { font-size: 1.75rem;   line-height: 1.2;  letter-spacing: -0.018em; }
-  h2 { font-size: 1.3125rem; line-height: 1.25; letter-spacing: -0.012em; }
-  h3 { font-size: 1.0625rem; line-height: 1.35; letter-spacing: normal; }
-  h4 { font-size: 0.9375rem; line-height: 1.4;  letter-spacing: normal; }
+  h1 { font-size: var(--type-size-title); line-height: 1.25; font-weight: 500; letter-spacing: -0.01em; }
+  h2 { font-size: var(--type-size-heading); line-height: 1.4;  font-weight: 600; }
+  h3 { font-size: var(--type-size-small); line-height: 1.4;  font-weight: 500; color: var(--slate); }
+  h4 { font-size: var(--type-size-body); line-height: 1.4;  font-weight: 500; }
 
   /* Numbers line up in columns. */
   table, [data-numeric] { font-variant-numeric: tabular-nums; }

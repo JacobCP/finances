@@ -1,9 +1,11 @@
 @props([
     'title',
-    'description',
+    'description' => null,
 ])
 
-<div class="flex w-full flex-col gap-2 text-center">
-    <h1 class="text-xl font-medium">{{ $title }}</h1>
-    <p class="text-center text-sm text-slate">{{ $description }}</p>
+<div class="flex w-full flex-col gap-1">
+    <h1>{{ $title }}</h1>
+    @if ($description)
+        <p class="text-slate">{{ $description }}</p>
+    @endif
 </div>

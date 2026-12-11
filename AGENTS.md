@@ -216,5 +216,12 @@ placeholder is not). Setting the look, once per app, words included:
 What holds for any app: one loud thing per screen, colour never the only
 signal, and every value a token, so the whole look moves at once.
 
-Known nit: Filament builds its own ramp from `#27418f`, so admin buttons land a
-few shades light. Cosmetic; fixing it means an eleven-shade palette by hand.
+Known nit: Filament builds its own ramp from the light `--signal`, so admin
+buttons land a shade off the app's in dark mode. Cosmetic; fixing it means an
+eleven-shade palette by hand.
+
+**The shell** is `components/layouts/app.blade.php`; what it links to is
+`App\Support\Navigation`. A nav entry or key hint appears once a route with
+its listed name exists, so a new page needs only its route. The accounts rail
+is `components/shell/accounts-rail.blade.php`; the command bar is the Volt
+component `command-bar`, and `resources/js/app.js` binds `/` and the hint keys.

@@ -199,6 +199,17 @@ Jacob wants everything; this is the order it gets built in.
    valuations, groups, returns, commitments, linked mortgages.
 6. **Main screen, history, reports, charts, to-dos.**
 
+Done:
+
+- **Part 0, look and shell (December 2026):** Instrument tokens in light and
+  dark from the device, Geist and Geist Mono, the shell (sidebar, phone strip
+  with More, command bar with `/` and key hints, accounts rail), sign-in,
+  Filament colours. Sign-up closes once the one account exists, and that
+  account is the admin; deleting it from Settings was removed, since it would
+  reopen sign-up. Sign-in is by email and password. Nav entries appear as
+  their routes are defined (see `App\Support\Navigation` for the names);
+  the command bar answers that nothing runs yet until part 1 reads entries.
+
 The look (AGENTS.md's design direction) is set before step 6's screens are
 built, and checked on each screen after.
 

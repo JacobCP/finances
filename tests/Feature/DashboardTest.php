@@ -2,65 +2,63 @@
 
 namespace Tests\Feature;
 
-use App\Models\Message;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
+/**
+ * The app shell around every signed-in page (.specs/design.md, Layout and
+ * Components), seen on the Overview.
+ */
 class DashboardTest extends TestCase
 {
     use RefreshDatabase;
 
     public function test_guests_are_redirected_to_the_login_page(): void
     {
-        $response = $this->get('/dashboard');
-        $response->assertRedirect('/login');
+        $this->get('/dashboard')->assertRedirect('/login');
     }
 
-    public function test_authenticated_users_can_visit_the_dashboard(): void
-    {
-        $user = User::factory()->create();
-        $this->actingAs($user);
-
-        $response = $this->get('/dashboard');
-        $response->assertStatus(200);
-    }
-
-    public function test_it_counts_the_users_messages_by_state(): void
-    {
-        $user = User::factory()->create();
-        Message::factory()->for($user)->count(2)->create();
-        Message::factory()->for($user)->sent()->create();
-        Message::factory()->for(User::factory())->count(4)->create();
-
-        $this->actingAs($user)
-            ->get('/dashboard')
-            ->assertOk()
-            ->assertViewHas('counts', fn ($counts) => $counts['queued'] === 2 && $counts['sent'] === 1)
-            ->assertSee('3 messages in all');
-    }
-
-    public function test_it_says_so_when_there_is_nothing_to_show(): void
+    public function test_the_overview_says_when_nothing_needs_him(): void
     {
         $this->actingAs(User::factory()->create())
             ->get('/dashboard')
             ->assertOk()
-            ->assertSee('Nothing has moved through here yet.');
+            ->assertSee('<title>Overview · Finances</title>', false)
+            ->assertSee('Nothing needs you.');
     }
 
-    public function test_it_lists_the_five_most_recent_messages(): void
+    public function test_the_shell_has_the_command_bar_its_keys_and_the_accounts_rail(): void
     {
-        $user = User::factory()->create();
-        Message::factory()->for($user)->count(6)->sequence(fn ($sequence) => [
-            'body' => "Message {$sequence->index}",
-            'created_at' => now()->subMinutes(10 - $sequence->index),
-        ])->create();
-
-        $this->actingAs($user)
+        $this->actingAs(User::factory()->create())
             ->get('/dashboard')
             ->assertOk()
-            ->assertViewHas('recent', fn ($recent) => $recent->count() === 5)
-            ->assertSee('Message 5')
-            ->assertDontSee('Message 0');
+            ->assertSee('data-command-bar', false)
+            ->assertSeeInOrder(['New entry', 'Move between envelopes', 'Exchange currency', 'Import a file', 'Review'])
+            ->assertSee('data-shortcut="n"', false)
+            ->assertSee('id="rail-heading"', false)
+            ->assertSee('No accounts yet.');
+    }
+
+    public function test_the_nav_links_only_pages_that_exist(): void
+    {
+        $html = $this->actingAs(User::factory()->create())->get('/dashboard')->assertOk()->getContent();
+
+        $this->assertStringContainsString('href="'.url('/dashboard').'"', $html);
+        $this->assertStringContainsString('aria-current="page"', $html);
+        // No page for these yet, so no link to one: a nav entry never 404s.
+        $this->assertStringNotContainsString('href="'.url('/review').'"', $html);
+        $this->assertStringNotContainsString('href="'.url('/envelopes').'"', $html);
+    }
+
+    public function test_admin_is_offered_only_to_an_admin(): void
+    {
+        $this->actingAs(User::factory()->create(['is_admin' => false]))
+            ->get('/dashboard')
+            ->assertDontSee('href="/admin"', false);
+
+        $this->actingAs(User::factory()->create(['is_admin' => true]))
+            ->get('/dashboard')
+            ->assertSee('href="/admin"', false);
     }
 }

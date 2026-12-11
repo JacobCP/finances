@@ -1,7 +1,7 @@
 @import 'tailwindcss';
 @import '../../vendor/livewire/flux/dist/flux.css';
 
-/* The three faces, served from this app rather than a font CDN. tokens.css
+/* The two faces, served from this app rather than a font CDN. tokens.css
    names them; fonts.css is what makes the names resolve.
 
    Self-hosted on purpose. A CDN link makes the typography a network dependency
@@ -28,12 +28,18 @@
    Change colour in tokens.css — never here, never in a Blade view.
 --------------------------------------------------------------------------- */
 @theme {
-    --font-sans: 'Public Sans', ui-sans-serif, system-ui, sans-serif;
-    --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+    --font-sans: var(--type-body);
+    --font-mono: var(--type-code);
 
     --color-accent: var(--signal);
     --color-accent-content: var(--signal);
     --color-accent-foreground: var(--on-signal);
+
+    /* The shell's two widths (.specs/design.md, Layout): at desk the phone
+       strip becomes the sidebar (761px, one past the spec's 760px phone);
+       at wide the accounts rail moves up beside main. */
+    --breakpoint-desk: 47.5625rem;
+    --breakpoint-wide: 75rem;
 }
 
 @layer theme {
@@ -67,4 +73,39 @@ input:focus[data-flux-control],
 textarea:focus[data-flux-control],
 select:focus[data-flux-control] {
     @apply outline-hidden ring-2 ring-accent ring-offset-2 ring-offset-accent-foreground;
+}
+
+/* ---------------------------------------------------------------------------
+   Instrument's small parts, used on every screen (.specs/design.md,
+   Components). Values come from tokens.css; these only arrange them.
+--------------------------------------------------------------------------- */
+
+/* A money figure, a date in a list: mono, tabular, 13px. */
+@utility figure {
+    font-family: var(--type-figure);
+    font-variant-numeric: tabular-nums;
+    font-size: var(--type-size-figure);
+    letter-spacing: -0.01em;
+}
+
+/* The currency after a figure: "512.40 CAD". */
+@utility currency {
+    margin-left: 3px;
+    font-family: var(--type-figure);
+    font-size: var(--type-size-key);
+    color: var(--slate-soft);
+}
+
+/* A single key. The one place 11px is allowed. */
+@utility keycap {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.5rem;
+    padding: 3px 5px;
+    font: 500 var(--type-size-key)/1 var(--type-code);
+    color: var(--ink);
+    background: var(--surface);
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--radius-xs);
 }
