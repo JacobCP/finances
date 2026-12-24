@@ -66,11 +66,6 @@ new #[Title('Bank feeds · Finances')] class extends Component {
         }
     }
 
-    public function linkFailed(): void
-    {
-        $this->addError('plaid', 'Plaid Link did not load. Check the connection and try again.');
-    }
-
     /** Plaid Link finished with a new bank: keep its token and list its accounts. */
     public function linked(string $publicToken, string $institution = ''): void
     {
@@ -292,13 +287,13 @@ new #[Title('Bank feeds · Finances')] class extends Component {
     }
 }; ?>
 
-<div class="grid gap-8" x-data x-init="window.plaidLink?.resume($wire)">
+<div class="grid gap-8" x-data="{ trouble: '', opening: false }" x-on:plaid-trouble.window="trouble = $event.detail" x-init="window.plaidLink?.resume($wire)">
     <header>
         <p class="text-xs text-slate"><a href="{{ route('accounts') }}" class="hover:text-ink" wire:navigate>Accounts</a></p>
         <div class="mt-1 flex flex-wrap items-baseline justify-between gap-3">
             <h1>Bank feeds <span class="ml-1 text-sm font-normal text-slate-soft">{{ $connections->count() }}</span></h1>
             @if ($plaidReady)
-                <flux:button variant="primary" size="sm" x-on:click="window.plaidLink.open($wire)">Connect with Plaid</flux:button>
+                <flux:button variant="primary" size="sm" x-on:click="opening = true; window.plaidLink.open($wire).finally(() => opening = false)" x-bind:disabled="opening">Connect with Plaid</flux:button>
             @endif
         </div>
     </header>
@@ -306,6 +301,7 @@ new #[Title('Bank feeds · Finances')] class extends Component {
     @if ($said)
         <p class="text-sm text-slate" role="status">{{ $said }}</p>
     @endif
+    <p class="text-sm text-alert" role="alert" x-cloak x-show="trouble" x-text="trouble"></p>
     @error('plaid')
         <p class="text-sm text-alert" role="alert">{{ $message }}</p>
     @enderror
@@ -332,7 +328,7 @@ new #[Title('Bank feeds · Finances')] class extends Component {
                 </div>
                 <div class="flex items-center gap-3 text-sm">
                     @if ($connection->status === ConnectionStatus::Expired && $connection->provider === BankProvider::Plaid && $plaidReady)
-                        <flux:button size="sm" variant="primary" x-on:click="window.plaidLink.open($wire, {{ $connection->id }})">Sign in again</flux:button>
+                        <flux:button size="sm" variant="primary" x-on:click="opening = true; window.plaidLink.open($wire, {{ $connection->id }}).finally(() => opening = false)" x-bind:disabled="opening">Sign in again</flux:button>
                     @elseif ($connection->accounts->isNotEmpty())
                         <flux:button size="sm" wire:click="syncNow({{ $connection->id }})">Sync now</flux:button>
                     @endif
