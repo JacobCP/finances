@@ -44,7 +44,7 @@ have these four answers ready. Every deployment after it is a `git push`.
    suite against Postgres 18 as well as SQLite so a dialect difference fails a
    pull request instead of a deploy. Choose **Postgres 18** to match, in the
    region nearest your users, and the **Custom** preset rather than Dev: Dev
-   keeps no backups at all, and Prod never sleeps. Compute 0.25–1, hibernation
+   keeps only one day of backups, and Prod never sleeps. Compute 0.25–1, hibernation
    after 300 seconds and 7 retention days is Dev's cost with Prod's backups.
 2. **Environment variables** — walk `.env.example` top to bottom; it is the
    checklist. Cloud already injects `APP_KEY`, `APP_ENV`, `APP_DEBUG`,
@@ -83,7 +83,11 @@ single target environment, which for one production branch is all you need.
 
 `QUEUE_CONNECTION=database` works, but Cloud has managed queues — one per
 environment and up to three workers on Starter — which is less to think about
-than a worker process you supervise yourself. Anything that calls another
+than a worker process you supervise yourself, and it wakes for a job while the
+app sleeps. On the environment's canvas: **Add compute → Managed queue**, then
+deploy. It needs `aws/aws-sdk-php`, which nothing in the code mentions, so keep
+it in `composer.json`. Cloud sets `QUEUE_CONNECTION=cloud` itself: a custom
+`QUEUE_CONNECTION` line overrides that, so delete one if it is there. Anything that calls another
 service (email, and later the bank feeds) belongs on a queue rather than in a
 request. So **every environment needs a worker, preview environments
 included**: without one, queued email and syncs never run.
@@ -103,6 +107,7 @@ past months have their rates.
 
 Plaid needs `PLAID_CLIENT_ID`, `PLAID_SECRET` and `PLAID_ENV` (`sandbox`, then
 `production` once Plaid approves it). Banks that sign in on their own site
+open in a pop-up on a computer; to connect them from a phone, they also
 need `PLAID_REDIRECT_URI` set to `APP_URL/connections` and the same address
 under Allowed redirect URIs in Plaid's dashboard. SimpleFIN needs nothing set.
 Access tokens are encrypted with `APP_KEY`: rotate it only with
@@ -112,15 +117,17 @@ Access tokens are encrypted with `APP_KEY`: rotate it only with
 
 Files linked to transactions go to the disk named by `FILES_DISK` (`local` by
 default). A Cloud deploy does not keep the local disk, so attach a **private**
-bucket to the environment and set `FILES_DISK` to its disk name. Never a
+bucket to the environment and set `FILES_DISK` to its disk name. (Buckets are
+read through `league/flysystem-aws-s3-v3`; keep it in `composer.json`.) Never a
 public one: these are statements and receipts.
 
 ## Backups
 
 Backups are a setting on the database cluster, not something you get by
 default: point-in-time recovery for the retention days typed in when it was
-created, and **none** on the Dev preset. Check it under *Organization →
-Resources → Databases* if you are not sure what was chosen. That is a real
+created, and only one on the Dev preset. Zero turns it off. Check or change it
+with the **Settings** button in the cluster's Backups section, under *Organization →
+Resources → Databases*. That is a real
 backup, unlike the SQLite file in development, which nothing backs up for you.
 Restore one on purpose, once, before you need to.
 
