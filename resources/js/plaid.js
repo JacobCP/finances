@@ -73,11 +73,12 @@ function start(wire, token, reconnectId, receivedRedirectUri) {
 }
 
 window.plaidLink = {
-    async open(wire, reconnectId = null) {
+    // `investments` asks an existing bank to share investment transactions too.
+    async open(wire, reconnectId = null, investments = false) {
         tell('');
         let token;
         try {
-            token = await ask(wire, 'linkToken', reconnectId);
+            token = await ask(wire, 'linkToken', reconnectId, investments);
         } catch {
             tell(NO_ANSWER);
             return;

@@ -110,6 +110,11 @@ Envelope moves
   used is filled in). Four linked entries are created and shown as one
   exchange. Real balances do not change. *(Jacob)*
 
+Cash in investment accounts
+- A brokerage account at a bank feed brings in its cash alone: deposits,
+  withdrawals, dividends, interest, fees, and what buying and selling took or
+  gave. What the holdings are worth is never a transaction. *(Jacob)*
+
 Investments
 - An investment is whatever suits the case: one stock, one property or a whole
   brokerage account. Properties are investments. *(Jacob)*
@@ -299,6 +304,23 @@ Done:
   postings described `Ledger::MOVE`). A CAD to USD transfer between
   accounts is still two transactions, each placed; no "real exchange"
   match was built.
+- **Cash in investment accounts (December 2026):** a Plaid account of type
+  `investment` is checked against its `available` balance (the cash; null at
+  banks that give none, so no check), never `current` (everything in it).
+  Its lines come from Plaid's Investments product
+  (`PlaidClient::investmentLines`), read by date since it has no cursor:
+  from "Take from" the first time, then from two weeks before
+  `bank_connections.investments_synced_at`. Left out: shares moved in or
+  out, splits, and trades in the money market fund the cash sits in. What
+  the bank leaves unclear (no type, another currency) is named on the
+  connection, not guessed at. No check is kept until the lines were read.
+  `bank_connections.investments` says whether the bank offers it (TD Canada
+  Trust does not) and whether Jacob has allowed it, which he does once in
+  Plaid's update mode, using no new login. Its trouble is said on the
+  connection and never stops the other accounts. A trade is linked to an
+  investment like any transaction; also entering it there counts it twice.
+  A trade Plaid later changes or cancels is not followed; the cash check
+  shows it.
 - **Part 4 of the order, ma'aser (December 2026):** `/maaser` (nav count:
   incomes with something still to take) and `/maaser/{entry}` for one
   income. `App\Support\Maaser` computes; an income is an entry with

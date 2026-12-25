@@ -27,6 +27,9 @@ class SyncBankConnection implements ShouldQueue
 
     public int $tries = 1;
 
+    /** Room for the several calls one sync makes, and under the queue's retry_after of 90. */
+    public int $timeout = 85;
+
     public function __construct(public int $connectionId) {}
 
     /** @return list<object> */

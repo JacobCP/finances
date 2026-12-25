@@ -271,7 +271,7 @@ new class extends Component {
                     <flux:input wire:model="correction_note" label="Why" placeholder="Bank fee not in the feed" autocomplete="off" />
                     <flux:button type="submit" variant="primary">Correct {{ $status['difference'] > 0 ? '+' : '−' }}{{ Money::format(abs($status['difference'])) }}</flux:button>
                 </form>
-                <p class="mt-1.5 text-xs text-slate">A correction entry on {{ $status['check']->date->format('M j') }} makes the books match. Look for a missing or doubled transaction first.</p>
+                <p class="mt-1.5 text-xs text-slate">A correction entry on {{ $status['check']->date->format('M j') }} makes the books match. Look for a missing or doubled transaction first.{{ $account->kind === \App\Enums\AccountKind::Brokerage && $account->isFed() ? ' After a sale the bank may leave the money out of its cash for a day or two, so wait for that before correcting.' : '' }}</p>
             @endif
         @endif
 
