@@ -2,6 +2,7 @@
 
 namespace App\Support\Bank;
 
+use App\Enums\InvestmentAccess;
 use App\Support\Import\StatementLine;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\ConnectionException;
@@ -17,6 +18,10 @@ use Illuminate\Support\Facades\Http;
  * Plaid signs amounts the other way round from the books: positive is money
  * out. Every amount is turned here, so nothing past this class sees Plaid's
  * sign.
+ *
+ * Investment accounts are read for their cash alone (.specs/finances.md):
+ * their transactions come from a product of its own, which Jacob allows once
+ * per bank, and their balance is the cash, never the value of the holdings.
  */
 class PlaidClient
 {
@@ -27,9 +32,10 @@ class PlaidClient
 
     /**
      * A token to open Plaid Link with: for a new bank, or with an access
-     * token to sign an existing one in again (update mode).
+     * token to sign an existing one in again (update mode), or to allow its
+     * investment transactions too, which uses up no new Plaid login.
      */
-    public function linkToken(string $userId, ?string $accessToken = null): string
+    public function linkToken(string $userId, ?string $accessToken = null, bool $investments = false): string
     {
         $body = [
             'client_name' => config('app.name'),
@@ -40,6 +46,9 @@ class PlaidClient
 
         if ($accessToken !== null) {
             $body['access_token'] = $accessToken;
+            if ($investments) {
+                $body['additional_consented_products'] = ['investments'];
+            }
         } else {
             $body['products'] = ['transactions'];
             $body['transactions'] = ['days_requested' => 90];
@@ -63,10 +72,130 @@ class PlaidClient
     /** @return list<array{id: string, name: string, mask: string|null, currency: string|null, type: string|null, balance: int|null}> */
     public function accounts(string $accessToken): array
     {
-        return array_map(
-            fn (array $account) => self::feedAccount($account),
-            $this->post('/accounts/get', ['access_token' => $accessToken])['accounts'] ?? [],
-        );
+        return $this->look($accessToken)['accounts'];
+    }
+
+    /**
+     * The item's accounts, and whether its investment transactions may be read.
+     *
+     * @return array{accounts: list<array{id: string, name: string, mask: string|null, currency: string|null, type: string|null, balance: int|null}>, investments: InvestmentAccess}
+     */
+    public function look(string $accessToken): array
+    {
+        $response = $this->post('/accounts/get', ['access_token' => $accessToken]);
+        $item = $response['item'] ?? [];
+
+        // Where the bank keeps no list of what was consented to, asking for
+        // the transactions is what turns them on; a refusal comes back as Needed.
+        $investments = match (true) {
+            in_array('investments', [...($item['products'] ?? []), ...($item['consented_products'] ?? [])], true) => InvestmentAccess::Allowed,
+            in_array('investments', $item['available_products'] ?? [], true) => isset($item['consented_products']) ? InvestmentAccess::Needed : InvestmentAccess::Allowed,
+            default => InvestmentAccess::Unsupported,
+        };
+
+        return [
+            'accounts' => array_map(fn (array $account) => self::feedAccount($account), $response['accounts'] ?? []),
+            'investments' => $investments,
+        ];
+    }
+
+    /**
+     * What moved the cash of the item's investment accounts from a day on, by
+     * account. Plaid keeps 24 months and has no cursor for these, so a day
+     * read before is read again and its lines are skipped by their keys.
+     * `unclear` is what may have moved the cash but can't be told, as date
+     * and text by account, so it is said and not guessed at.
+     *
+     * @return array{lines: array<string, list<StatementLine>>, unclear: array<string, list<array{date: string, text: string}>>}
+     */
+    public function investmentLines(string $accessToken, CarbonImmutable $from): array
+    {
+        $today = CarbonImmutable::now(config('finances.timezone'));
+        $lines = [];
+        $unclear = [];
+        $read = 0;
+        // The sync writes the bank's other accounts after this, so it must
+        // leave the job (SyncBankConnection::$timeout) time to.
+        $deadline = microtime(true) + 20;
+
+        do {
+            $page = $this->post('/investments/transactions/get', [
+                'access_token' => $accessToken,
+                'start_date' => $from->max($today->subMonths(24))->min($today)->toDateString(),
+                'end_date' => $today->toDateString(),
+                // Answer PRODUCT_NOT_READY rather than hold the sync while
+                // Plaid gathers the history the first time.
+                'options' => ['count' => 500, 'offset' => $read, 'async_update' => true],
+            ], timeout: 15);
+
+            $currencies = array_map(fn (array $account) => $account['balances']['iso_currency_code'] ?? null, array_column($page['accounts'] ?? [], null, 'account_id'));
+            $securities = array_column($page['securities'] ?? [], null, 'security_id');
+            foreach ($page['investment_transactions'] ?? [] as $transaction) {
+                if (! isset($transaction['amount'], $transaction['date']) || self::cents($transaction['amount']) === 0) {
+                    continue;
+                }
+
+                $id = (string) $transaction['account_id'];
+                $security = $securities[$transaction['security_id'] ?? ''] ?? null;
+                $moved = self::movedCash($transaction, $security);
+                $currency = $transaction['iso_currency_code'] ?? $transaction['unofficial_currency_code'] ?? null;
+                $payee = self::payee((string) ($transaction['name'] ?? '') ?: (string) ($security['name'] ?? ''));
+
+                if ($moved === null || ($moved && $currency !== null && ($currencies[$id] ?? $currency) !== $currency)) {
+                    $unclear[$id][] = ['date' => (string) $transaction['date'], 'text' => ($payee ?? 'a transaction').' '.number_format(abs((float) $transaction['amount']), 2).($currency ? " {$currency}" : '')];
+                } elseif ($moved) {
+                    $lines[$id][] = new StatementLine(
+                        date: CarbonImmutable::parse($transaction['date']),
+                        amount: -self::cents($transaction['amount']),
+                        payee: $payee,
+                        bankId: (string) $transaction['investment_transaction_id'],
+                    );
+                }
+            }
+
+            $count = count($page['investment_transactions'] ?? []);
+            $read += $count;
+            $more = $count > 0 && $read < (int) ($page['total_investment_transactions'] ?? 0);
+            if ($more && microtime(true) > $deadline) {
+                throw new BankError('Plaid is answering slowly. It will try again at the next sync.');
+            }
+        } while ($more);
+
+        return ['lines' => $lines, 'unclear' => $unclear];
+    }
+
+    /**
+     * Whether an investment transaction moved the account's cash; null when
+     * the bank leaves that open. Shares moved in or out and splits did not,
+     * nor did money going into and out of the money market fund the cash
+     * itself sits in, which the bank counts as cash.
+     *
+     * @param  array<string, mixed>  $transaction
+     * @param  array<string, mixed>|null  $security
+     */
+    private static function movedCash(array $transaction, ?array $security): ?bool
+    {
+        // Plaid marks some cryptocurrency as cash equivalent; buying it
+        // still spends the cash.
+        $isFund = ($security['type'] ?? null) === 'cash'
+            || (! empty($security['is_cash_equivalent']) && ($security['type'] ?? null) !== 'cryptocurrency');
+        $noSecurity = empty($transaction['security_id']);
+
+        return match ($transaction['type'] ?? null) {
+            'buy', 'sell' => ! $isFund,
+            'cash', 'fee' => ! in_array($transaction['subtype'] ?? null, ['pending credit', 'pending debit'], true),
+            'transfer' => $noSecurity || $isFund ? true : ($security === null ? null : false),
+            // The bank gave no type. With no security it can only be cash.
+            null => $noSecurity ? true : null,
+            default => false,
+        };
+    }
+
+    private static function payee(string $text): ?string
+    {
+        $text = trim((string) preg_replace('/\s+/', ' ', $text));
+
+        return $text === '' ? null : mb_substr($text, 0, 200);
     }
 
     /**
@@ -120,7 +249,9 @@ class PlaidClient
             $next = ($page['next_cursor'] ?? '') !== '' ? (string) $page['next_cursor'] : $next;
         } while (! empty($page['has_more']));
 
-        return new FeedResult($this->accounts($accessToken), $added, $modified, $removed, $next);
+        $bank = $this->look($accessToken);
+
+        return new FeedResult($bank['accounts'], $added, $modified, $removed, $next, $bank['investments']);
     }
 
     public function remove(string $accessToken): void
@@ -141,12 +272,10 @@ class PlaidClient
             return null;
         }
 
-        $payee = trim((string) ($transaction['merchant_name'] ?? '') ?: (string) ($transaction['name'] ?? ''));
-
         return new StatementLine(
             date: CarbonImmutable::parse($transaction['date']),
             amount: -self::cents($transaction['amount']),
-            payee: $payee === '' ? null : mb_substr(preg_replace('/\s+/', ' ', $payee), 0, 200),
+            payee: self::payee((string) ($transaction['merchant_name'] ?? '') ?: (string) ($transaction['name'] ?? '')),
             bankId: (string) $transaction['transaction_id'],
         );
     }
@@ -157,8 +286,10 @@ class PlaidClient
      */
     private static function feedAccount(array $account): array
     {
-        $current = $account['balances']['current'] ?? null;
         $type = $account['type'] ?? null;
+        // An investment account's current balance is the value of everything
+        // in it, which moves with the market; its available one is the cash.
+        $current = $account['balances'][$type === 'investment' ? 'available' : 'current'] ?? null;
         // A card or loan reports what is owed as a positive number.
         $owes = in_array($type, ['credit', 'loan'], true);
 
@@ -182,7 +313,7 @@ class PlaidClient
      * @param  array<string, mixed>  $body
      * @return array<string, mixed>
      */
-    private function post(string $path, array $body): array
+    private function post(string $path, array $body, int $timeout = 60): array
     {
         if (! static::configured()) {
             throw new BankError('Plaid is not set up yet. Add PLAID_CLIENT_ID and PLAID_SECRET to the environment, or connect through SimpleFIN instead.');
@@ -191,7 +322,7 @@ class PlaidClient
         $base = config('services.plaid.env') === 'production' ? 'https://production.plaid.com' : 'https://sandbox.plaid.com';
 
         try {
-            $response = Http::baseUrl($base)->acceptJson()->asJson()->timeout(60)->post($path, [
+            $response = Http::baseUrl($base)->acceptJson()->asJson()->timeout($timeout)->post($path, [
                 'client_id' => config('services.plaid.client_id'),
                 'secret' => config('services.plaid.secret'),
             ] + $body);
@@ -214,6 +345,7 @@ class PlaidClient
             'ITEM_LOGIN_REQUIRED', 'PENDING_EXPIRATION', 'PENDING_DISCONNECT' => 'The bank wants you to sign in again. Press Sign in again.',
             'INVALID_API_KEYS' => 'Plaid refused the keys. Check PLAID_CLIENT_ID, PLAID_SECRET and PLAID_ENV.',
             'INSTITUTION_DOWN', 'INSTITUTION_NOT_RESPONDING' => 'The bank is not answering Plaid right now. It will try again at the next sync.',
+            'ADDITIONAL_CONSENT_REQUIRED', 'ACCESS_NOT_GRANTED' => 'The bank has not been allowed to share this. Press Allow cash transactions.',
             'PRODUCT_NOT_READY' => 'Plaid is still gathering the first transactions. They arrive at a later sync.',
             default => 'Plaid said: '.(is_string($display) && $display !== '' ? $display : ($code !== '' ? $code : 'something went wrong')).'. It will try again at the next sync.',
         };

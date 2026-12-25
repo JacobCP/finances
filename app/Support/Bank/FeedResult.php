@@ -2,6 +2,7 @@
 
 namespace App\Support\Bank;
 
+use App\Enums\InvestmentAccess;
 use App\Support\Import\StatementLine;
 
 /**
@@ -11,7 +12,8 @@ use App\Support\Import\StatementLine;
  * reports in cents, signed the way the books sign it: a card that owes is
  * negative. `added` and `modified` are lines by the bank's account id;
  * `removed` is the bank's transaction ids that no longer exist, by account. `cursor` is
- * where the next sync starts (Plaid only).
+ * where the next sync starts (Plaid only). `investments` is whether the
+ * bank's investment transactions may be read (Plaid only).
  */
 final class FeedResult
 {
@@ -27,5 +29,6 @@ final class FeedResult
         public readonly array $modified = [],
         public readonly array $removed = [],
         public readonly ?string $cursor = null,
+        public readonly ?InvestmentAccess $investments = null,
     ) {}
 }

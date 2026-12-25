@@ -4,6 +4,7 @@ use App\Enums\AccountKind;
 use App\Enums\BankProvider;
 use App\Enums\ConnectionStatus;
 use App\Enums\Currency;
+use App\Enums\InvestmentAccess;
 use App\Enums\Standing;
 use App\Jobs\RemovePlaidItem;
 use App\Jobs\SyncBankConnection;
@@ -52,23 +53,18 @@ new #[Title('Bank feeds · Finances')] class extends Component {
     }
 
     /** For Plaid Link: a token to open it with, or null with the reason shown. */
-    public function linkToken(?int $reconnect = null): ?string
+    public function linkToken(?int $reconnect = null, bool $investments = false): ?string
     {
         $this->resetErrorBag('plaid');
         $connection = $reconnect ? BankConnection::query()->where('provider', BankProvider::Plaid)->find($reconnect) : null;
 
         try {
-            return app(PlaidClient::class)->linkToken((string) auth()->id(), $connection?->credentials);
+            return app(PlaidClient::class)->linkToken((string) auth()->id(), $connection?->credentials, $investments);
         } catch (BankError $error) {
             $this->addError('plaid', $error->getMessage());
 
             return null;
         }
-    }
-
-    public function linkFailed(): void
-    {
-        $this->addError('plaid', 'Plaid Link did not load. Check the connection and try again.');
     }
 
     /** Plaid Link finished with a new bank: keep its token and list its accounts. */
@@ -84,7 +80,7 @@ new #[Title('Bank feeds · Finances')] class extends Component {
         try {
             $plaid = app(PlaidClient::class);
             $item = $plaid->exchange($publicToken);
-            $accounts = $plaid->accounts($item['access_token']);
+            $bank = $plaid->look($item['access_token']);
         } catch (BankError $error) {
             $this->addError('plaid', $error->getMessage());
 
@@ -95,7 +91,8 @@ new #[Title('Bank feeds · Finances')] class extends Component {
             'provider' => BankProvider::Plaid,
             'institution' => mb_substr(trim($institution), 0, 100) ?: 'Bank',
             'credentials' => $item['access_token'],
-            'feed_accounts' => $accounts,
+            'feed_accounts' => $bank['accounts'],
+            'investments' => $bank['investments'],
             'status' => ConnectionStatus::Connected,
             'last_error' => null,
         ]);
@@ -199,7 +196,11 @@ new #[Title('Bank feeds · Finances')] class extends Component {
                 Account::create([
                     'entity_id' => $entityId,
                     'name' => mb_substr($name, 0, 100),
-                    'kind' => $feed['type'] === 'credit' ? AccountKind::Card : AccountKind::Bank,
+                    'kind' => match ($feed['type']) {
+                        'credit' => AccountKind::Card,
+                        'investment' => AccountKind::Brokerage,
+                        default => AccountKind::Bank,
+                    },
                     'currency' => $currency,
                     'standing' => Standing::Provisional,
                     'bank_connection_id' => $connection->id,
@@ -226,7 +227,7 @@ new #[Title('Bank feeds · Finances')] class extends Component {
         // Plaid from no cursor, SimpleFIN from the earliest Take from. Lines
         // already here are skipped by their keys.
         // One statement, so a sync running now sees the reset whole.
-        $connection->update(['cursor' => null, 'last_synced_at' => null, 'resets' => DB::raw('resets + 1')]);
+        $connection->update(['cursor' => null, 'last_synced_at' => null, 'investments_synced_at' => null, 'resets' => DB::raw('resets + 1')]);
         SyncBankConnection::dispatch($connection->id);
         unset($this->mapping[$key]);
         $this->said = 'Tied. Its transactions arrive with the sync now running: through your rules, or in Review.';
@@ -279,7 +280,7 @@ new #[Title('Bank feeds · Finances')] class extends Component {
 
         foreach ($connections as $connection) {
             foreach ($connection->unmapped() as $feed) {
-                $this->mapping["{$connection->id}:{$feed['id']}"] ??= ['account' => 'new', 'entity_id' => $entities->first()?->id, 'from' => $today];
+                $this->mapping["{$connection->id}:{$feed['id']}"] ??= ['account' => $feed['type'] === 'investment' && $connection->investments === InvestmentAccess::Unsupported ? 'ignore' : 'new', 'entity_id' => $entities->first()?->id, 'from' => $today];
             }
         }
 
@@ -292,13 +293,13 @@ new #[Title('Bank feeds · Finances')] class extends Component {
     }
 }; ?>
 
-<div class="grid gap-8" x-data x-init="window.plaidLink?.resume($wire)">
+<div class="grid gap-8" x-data="{ trouble: '', opening: false }" x-on:plaid-trouble.window="trouble = $event.detail" x-init="window.plaidLink?.resume($wire)">
     <header>
         <p class="text-xs text-slate"><a href="{{ route('accounts') }}" class="hover:text-ink" wire:navigate>Accounts</a></p>
         <div class="mt-1 flex flex-wrap items-baseline justify-between gap-3">
             <h1>Bank feeds <span class="ml-1 text-sm font-normal text-slate-soft">{{ $connections->count() }}</span></h1>
             @if ($plaidReady)
-                <flux:button variant="primary" size="sm" x-on:click="window.plaidLink.open($wire)">Connect with Plaid</flux:button>
+                <flux:button variant="primary" size="sm" x-on:click="opening = true; window.plaidLink.open($wire).finally(() => opening = false)" x-bind:disabled="opening">Connect with Plaid</flux:button>
             @endif
         </div>
     </header>
@@ -306,6 +307,7 @@ new #[Title('Bank feeds · Finances')] class extends Component {
     @if ($said)
         <p class="text-sm text-slate" role="status">{{ $said }}</p>
     @endif
+    <p class="text-sm text-alert" role="alert" x-cloak x-show="trouble" x-text="trouble"></p>
     @error('plaid')
         <p class="text-sm text-alert" role="alert">{{ $message }}</p>
     @enderror
@@ -332,7 +334,7 @@ new #[Title('Bank feeds · Finances')] class extends Component {
                 </div>
                 <div class="flex items-center gap-3 text-sm">
                     @if ($connection->status === ConnectionStatus::Expired && $connection->provider === BankProvider::Plaid && $plaidReady)
-                        <flux:button size="sm" variant="primary" x-on:click="window.plaidLink.open($wire, {{ $connection->id }})">Sign in again</flux:button>
+                        <flux:button size="sm" variant="primary" x-on:click="opening = true; window.plaidLink.open($wire, {{ $connection->id }}).finally(() => opening = false)" x-bind:disabled="opening">Sign in again</flux:button>
                     @elseif ($connection->accounts->isNotEmpty())
                         <flux:button size="sm" wire:click="syncNow({{ $connection->id }})">Sync now</flux:button>
                     @endif
@@ -342,6 +344,13 @@ new #[Title('Bank feeds · Finances')] class extends Component {
 
             @if ($connection->last_error)
                 <p class="border-b border-rule px-3.5 py-2 text-sm text-flag" role="alert">{{ $connection->last_error }}</p>
+            @endif
+
+            @if ($connection->wantsInvestmentAccess() && $plaidReady)
+                <div class="flex flex-wrap items-center justify-between gap-3 border-b border-rule px-3.5 py-2">
+                    <p class="min-w-0 flex-1 basis-64 text-sm text-slate">Allow {{ $connection->institution }} to share your investment account's cash transactions. It uses no new Plaid login. Keep every account ticked, or its feed stops.</p>
+                    <flux:button size="sm" variant="primary" x-on:click="opening = true; window.plaidLink.open($wire, {{ $connection->id }}, true).finally(() => opening = false)" x-bind:disabled="opening">Allow cash transactions</flux:button>
+                </div>
             @endif
 
             @if ($connection->accounts->isNotEmpty())
@@ -355,7 +364,7 @@ new #[Title('Bank feeds · Finances')] class extends Component {
                             </span>
                             <span class="flex items-baseline gap-3">
                                 @if (($feed['balance'] ?? null) !== null)
-                                    <span class="text-xs text-slate">Bank says <x-money :cents="$feed['balance']" :currency="$account->currency" /></span>
+                                    <span class="text-xs text-slate">Bank says{{ ($feed['type'] ?? null) === 'investment' ? ' cash' : '' }} <x-money :cents="$feed['balance']" :currency="$account->currency" /></span>
                                 @endif
                                 <button type="button" wire:click="stopFeed({{ $account->id }})" wire:confirm="Stop the feed for {{ $account->name }}? Its transactions stay." class="text-xs text-slate underline underline-offset-2 hover:text-ink">Stop feed</button>
                             </span>
@@ -372,7 +381,10 @@ new #[Title('Bank feeds · Finances')] class extends Component {
                         <li class="grid gap-3 border-t border-rule px-3.5 py-3 desk:grid-cols-[minmax(0,1fr)_12rem_10rem_9rem_auto] desk:items-end" wire:key="feed-{{ $key }}">
                             <div class="min-w-0">
                                 <p class="truncate">{{ $feed['name'] }}{{ $feed['mask'] ? ' ··'.$feed['mask'] : '' }}</p>
-                                <p class="text-xs text-slate">{{ $feed['currency'] ?? 'Currency not given' }}@if ($feed['balance'] !== null) · bank says <x-money :cents="$feed['balance']" /> @endif</p>
+                                <p class="text-xs text-slate">{{ $feed['currency'] ?? 'Currency not given' }}@if ($feed['balance'] !== null) · bank says{{ $feed['type'] === 'investment' ? ' cash' : '' }} <x-money :cents="$feed['balance']" /> @endif</p>
+                                @if ($feed['type'] === 'investment')
+                                    <p class="text-xs text-slate">{{ $connection->investments === InvestmentAccess::Unsupported ? 'This bank does not share investment transactions. Leave it out, and keep its cash by hand under Accounts.' : 'Investment account: only its cash comes in, never what the investments are worth.' }}</p>
+                                @endif
                             </div>
                             <flux:select size="sm" wire:model.live="mapping.{{ $key }}.account" label="Bring into" aria-label="Bring {{ $feed['name'] }} into">
                                 <option value="new">A new account</option>
